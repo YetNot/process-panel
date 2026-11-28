@@ -1,25 +1,25 @@
 # AGENTS.md: Process Panel
 
-Термины кейса берутся из `GLOSSARY.md`, решения, которые дорого пересмотреть, лежат в `docs/adr/`. В коде, issue и тестах используй английское имя термина из скобок в глоссарии: **Запуск** → `Run`. Перед спецификацией, issue или реализацией прочитай `docs/design-interview-2026-11-28.md`: там остальные решения интервью, план проверки и что осталось сделать.
+Case terms come from `GLOSSARY.md`; decisions that are costly to revisit live in `docs/adr/`. Before writing the spec, an issue or code, read `docs/design-interview-2026-11-28.md`: it holds the remaining interview decisions, the test plan and what is left to do.
 
-## Запуск Панели
+## Running the Panel
 
-Ниже описан целевой интерфейс: код ещё не написан, реализуй его именно таким.
+This is the target interface: the code is not written yet, so build it exactly like this. All text the user sees (CLI output, page labels, errors) is in Russian.
 
-Установка, один раз, из корня репозитория:
+Install once, from the repo root:
 
 ```
 uv tool install ./cases/process-panel
 ```
 
-Терминал:
+Terminal:
 
-- `panel` выводит таблицу **Запусков**: имя папки **Проекта**, скрипт, **Порты запуска**, время жизни, путь.
-- `panel stop <порт>` выполняет **Остановку** **Запуска**, который держит этот порт.
-- `panel stop --pid <pid>` выполняет **Остановку** **Запуска** без порта.
+- `panel` prints a table of **Runs**: **Project** folder name, script, **Run ports**, uptime, root PID (for `panel stop --pid`), path.
+- `panel stop <port>` performs a **Stop** on the **Run** that holds that port.
+- `panel stop --pid <pid>` performs a **Stop** on a **Run** with no port.
 
-Веб-страница:
+Web page:
 
-- `panel web` поднимает страницу на **http://127.0.0.1:4747** и сам открывает браузер. Если порт 4747 занят, команда сообщает об этом и завершается.
-- Страница слушает только `127.0.0.1`, без пароля, и обновляется сама каждые ~3 секунды, плюс кнопка «Обновить».
-- Ctrl+C в терминале, где запущен `panel web`, закрывает страницу.
+- `panel web` serves the page at **http://127.0.0.1:4747** and opens the browser. If port 4747 is taken, the command says so and exits.
+- The page listens on `127.0.0.1` only, with no password. It refreshes itself every ~3 seconds and has a «Обновить» button.
+- Ctrl+C in the terminal running `panel web` closes the page.

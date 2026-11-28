@@ -2,10 +2,10 @@
 status: superseded by ADR-0003
 ---
 
-# Панель пишется на C#/.NET, хотя обслуживает npm-проекты
+# The Panel is written in C#/.NET even though it serves npm projects
 
-Чтобы находить **Запуски**, **Панель** читает рабочую папку чужого процесса ([ADR-0001](./0001-discover-runs-from-live-processes.md)). На Windows для этого нужны `NtQueryInformationProcess` и чтение памяти процесса. Мы выбрали C#/.NET: P/Invoke делает эти вызовы прямо, на выходе получается один `panel.exe` с терминальными командами и веб-страницей на ASP.NET Core, и стек автору знаком.
+To find **Runs**, the **Panel** reads another process's working directory ([ADR-0001](./0001-discover-runs-from-live-processes.md)). On Windows that takes `NtQueryInformationProcess` and reading the process's memory. We chose C#/.NET: P/Invoke makes these calls directly, the result is a single `panel.exe` with terminal commands and an ASP.NET Core web page, and the author knows the stack.
 
 ## Considered Options
 
-- **Node.js + TypeScript**: тот же мир, что у обслуживаемых проектов, и Node уже установлен. Отклонён, потому что для чтения рабочей папки нужна нативная вставка (FFI или вызов PowerShell), а это лишняя зависимость в самом важном месте **Панели**.
+- **Node.js + TypeScript**: the same world as the projects it serves, and Node is already installed. Rejected because reading the working directory needs a native shim (FFI or a PowerShell call), an extra dependency at the **Panel**'s most important spot.

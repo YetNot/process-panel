@@ -1,29 +1,33 @@
 # Process Panel
 
-Одно место, где видно, какие локальные npm-проекты сейчас запущены и какие порты они держат, и откуда любой такой запуск можно остановить.
+One place to see which local npm projects are running and which ports they hold, and to stop any of those runs. The author speaks Russian; the Russian name of each term follows it in parentheses.
 
 ## Language
 
-**Панель** (Panel):
-Инструмент, который показывает все текущие **Запуски** и позволяет их останавливать. Одна и та же **Панель** доступна в терминале и на локальной веб-странице.
-_Avoid_: дашборд, монитор, диспетчер процессов
+**Panel** (Панель):
+The tool that shows every current **Run** and stops them. The same **Panel** is available in the terminal and on a local web page.
+_Avoid_: dashboard, monitor, process manager
 
-**Проект** (Project):
-Папка с `package.json`, из которой запускают npm-скрипты. Существует независимо от того, запущена ли она.
-_Avoid_: приложение, сервис, репозиторий
+**Project** (Проект):
+A folder with a `package.json` from which npm scripts are run. It exists whether or not it is running.
+_Avoid_: app, service, repository
 
-**Запуск** (Run):
-Живое дерево процессов, которое начинается с самого внешнего процесса npm-скрипта (`npm run <скрипт>` или сокращения вроде `npm start`) в папке **Проекта**. Вложенные npm-скрипты входят в тот же **Запуск**, а терминал, где набрали команду, не входит. У одного **Проекта** может быть несколько **Запусков** одновременно.
-_Avoid_: процесс, сервер, инстанс, сессия
+**Run** (Запуск):
+A live process tree rooted at the outermost npm-script process (`npm run <script>` or a shorthand such as `npm start`) in a **Project** folder. Nested npm scripts belong to the same **Run**; the terminal the command was typed in does not. One **Project** can have several **Runs** at once.
+_Avoid_: process, server, site, instance, session
 
-**Порт запуска** (Run port):
-TCP-порт, который слушает любой процесс из дерева **Запуска**. Бывают **Запуски** без **Портов запуска**.
-_Avoid_: адрес, endpoint
+**Run status** (Статус запуска):
+The state of a **Run** on the **Panel** web page: running or stopped. Stopped means the **Stop** was made from that page and the **Run ports** are free.
+_Avoid_: state, alive/dead
 
-**Остановка** (Stop):
-Завершение всего дерева процессов **Запуска**, после которого его **Порты запуска** свободны.
-_Avoid_: kill, выключение, закрытие
+**Run port** (Порт запуска):
+A TCP port that any process in a **Run**'s tree listens on. A **Run** may have no **Run ports**.
+_Avoid_: address, endpoint
 
-**Забытый запуск** (Forgotten run):
-**Запуск**, который пользователь считает ненужным. Это решение пользователя: **Панель** его не вычисляет.
-_Avoid_: зависший, мёртвый, неактивный
+**Stop** (Остановка):
+Ending a **Run**'s whole process tree, after which its **Run ports** are free.
+_Avoid_: kill, shutdown, close
+
+**Forgotten run** (Забытый запуск):
+A **Run** the user considers unneeded. The user decides this; the **Panel** does not compute it.
+_Avoid_: hung, dead, idle
