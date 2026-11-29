@@ -30,10 +30,17 @@ ALIASES = {
 }  # fmt: skip
 """npm's command aliases, from the same file."""
 
-SHORTHAND_SCRIPTS = frozenset({"start", "stop", "restart", "test"})
-"""Commands that run the script of the same name: `npm start` runs `start`."""
+SHORTHAND_SCRIPTS = {
+    "start": "start",
+    "stop": "stop",
+    "restart": "restart",
+    "test": "test",
+    "install-test": "test",
+    "install-ci-test": "test",
+}
+"""Commands that run a script themselves, and that script: `npm start` runs `start`, `npm cit` runs `test`."""
 
-FLAGS_WITH_VALUE = frozenset({"--prefix", "-C", "--workspace", "-w", "--userconfig", "--cache", "--loglevel"})
+FLAGS_WITH_VALUE = frozenset({"--prefix", "-C", "--workspace", "-w", "--userconfig", "--cache", "--loglevel", "--script-shell"})
 """Common npm flags whose value comes as the next argument (`--prefix web`)."""
 
 
@@ -61,7 +68,7 @@ def script_of(cmdline: tuple[str, ...]) -> str | None:
             continue  # the value of a flag missing from FLAGS_WITH_VALUE, such as `--registry <url>`
         if command == "run":
             return words[i + 1] if i + 1 < len(words) else None
-        return command if command in SHORTHAND_SCRIPTS else None
+        return SHORTHAND_SCRIPTS.get(command)
     return None
 
 

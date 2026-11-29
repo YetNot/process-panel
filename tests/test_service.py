@@ -128,6 +128,9 @@ def test_npm_started_through_a_node_manager_shim_is_found(system: FakeSystem, no
         (("tst",), "test"),
         (("--registry", "http://registry.local", "start"), "start"),
         (("--registry", "http://registry.local", "run", "dev"), "dev"),
+        (("run", "--script-shell", "bash", "dev"), "dev"),
+        (("install-test",), "test"),
+        (("cit",), "test"),
     ],
 )
 def test_script_is_read_from_run_run_script_and_shorthands(
