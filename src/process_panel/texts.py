@@ -58,5 +58,10 @@ def stop_message(result: StopResult, no_run: str) -> str:
                 "Остановка не выполнена: запуск работает от администратора, "
                 "а права администратора не выданы (запрос Windows отклонён)."
             )
+        case StopOutcome.ELEVATION_FAILED:
+            return (
+                "Остановка не выполнена: запуск работает от администратора, "
+                f"а Windows не смогла запросить права администратора. Ответ Windows: {result.error}"
+            )
         case StopOutcome.NO_RUN:
             return no_run

@@ -18,7 +18,7 @@ from ctypes import wintypes
 
 import psutil
 
-from process_panel.system import ProcessInfo
+from process_panel.system import NODE_EXE, ElevationFailed, ProcessInfo
 
 
 class PsutilSystem:
@@ -61,30 +61,38 @@ class PsutilSystem:
 
     def end_tree_elevated(self, root_pid: int) -> bool:
         """Run `taskkill /T /F` through the `runas` verb: Windows asks for administrator rights."""
-        info = _ShellExecuteInfo(
-            cbSize=ctypes.sizeof(_ShellExecuteInfo),
-            fMask=_SEE_MASK_NOCLOSEPROCESS | _SEE_MASK_NOASYNC | _SEE_MASK_FLAG_NO_UI,
-            lpVerb="runas",
-            lpFile=_system_tool("taskkill.exe"),
-            lpParameters=f"/PID {int(root_pid)} /T /F",
-            nShow=_SW_HIDE,
-        )
-        # ShellExecuteExW wants COM on the calling thread; `panel web` calls it from a worker thread.
-        com = _ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED | _COINIT_DISABLE_OLE1DDE)
         try:
-            started = _shell32.ShellExecuteExW(ctypes.byref(info))
-            error = ctypes.get_last_error()
-        finally:
-            if com >= 0:  # S_OK or S_FALSE: balance it; RPC_E_CHANGED_MODE leaves COM as it was
-                _ole32.CoUninitialize()
-        if not started:
-            if error == _ERROR_CANCELLED:
-                return False
-            raise ctypes.WinError(error)
-        if info.hProcess:
-            _kernel32.WaitForSingleObject(info.hProcess, _TASKKILL_TIMEOUT_MS)
-            _kernel32.CloseHandle(info.hProcess)
-        return True
+            return _taskkill_elevated(root_pid)
+        except OSError as error:
+            raise ElevationFailed(error.strerror or str(error)) from error
+
+
+def _taskkill_elevated(root_pid: int) -> bool:
+    """False when the user refuses the administrator prompt; OSError when Windows cannot show it."""
+    info = _ShellExecuteInfo(
+        cbSize=ctypes.sizeof(_ShellExecuteInfo),
+        fMask=_SEE_MASK_NOCLOSEPROCESS | _SEE_MASK_NOASYNC | _SEE_MASK_FLAG_NO_UI,
+        lpVerb="runas",
+        lpFile=_system_tool("taskkill.exe"),
+        lpParameters=f"/PID {int(root_pid)} /T /F",
+        nShow=_SW_HIDE,
+    )
+    # ShellExecuteExW wants COM on the calling thread; `panel web` calls it from a worker thread.
+    com = _ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED | _COINIT_DISABLE_OLE1DDE)
+    try:
+        started = _shell32.ShellExecuteExW(ctypes.byref(info))
+        error = ctypes.get_last_error()
+    finally:
+        if com >= 0:  # S_OK or S_FALSE: balance it; RPC_E_CHANGED_MODE leaves COM as it was
+            _ole32.CoUninitialize()
+    if not started:
+        if error == _ERROR_CANCELLED:
+            return False
+        raise ctypes.WinError(error)
+    if info.hProcess:
+        _kernel32.WaitForSingleObject(info.hProcess, _TASKKILL_TIMEOUT_MS)
+        _kernel32.CloseHandle(info.hProcess)
+    return True
 
 
 _SEE_MASK_NOCLOSEPROCESS = 0x00000040
@@ -154,7 +162,7 @@ def _listening_ports() -> dict[int, frozenset[int]]:
 
 
 def _is_node(proc: psutil.Process) -> bool:
-    return (proc.info["name"] or "").lower() == "node.exe"
+    return (proc.info["name"] or "").lower() == NODE_EXE
 
 
 def _read_process(proc: psutil.Process, ports: frozenset[int]) -> ProcessInfo | None:
@@ -164,7 +172,7 @@ def _read_process(proc: psutil.Process, ports: frozenset[int]) -> ProcessInfo | 
     """
     try:
         ppid = proc.ppid()
-        started_at: float | None = _ignore_access_denied(proc.create_time, None)
+        started_at: float | None = _read_unless_denied(proc.create_time, None)[0]
         cmdline: tuple[str, ...] = ()
         cwd = None
         accessible = True
@@ -185,10 +193,6 @@ def _read_process(proc: psutil.Process, ports: frozenset[int]) -> ProcessInfo | 
         ports=ports,
         accessible=accessible,
     )
-
-
-def _ignore_access_denied[T](read: Callable[[], T], default: T) -> T:
-    return _read_unless_denied(read, default)[0]
 
 
 def _read_unless_denied[T](read: Callable[[], T], default: T) -> tuple[T, bool]:

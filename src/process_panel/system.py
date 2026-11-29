@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from typing import Protocol
 
 
+NODE_EXE = "node.exe"
+"""Process name of Node.js on Windows, in lower case."""
+
+
 @dataclass(frozen=True)
 class ProcessInfo:
     """One process in a snapshot.
@@ -26,6 +30,10 @@ class ProcessInfo:
     unreadable fields are empty, and only an elevated `end_tree_elevated` can end it."""
 
 
+class ElevationFailed(Exception):
+    """Windows could not ask the user for administrator rights; the message says why, in the user's language."""
+
+
 class System(Protocol):
     def snapshot(self) -> list[ProcessInfo]:
         """Every `node.exe`, every process listening on a TCP port, and their ancestors."""
@@ -42,6 +50,6 @@ class System(Protocol):
     def end_tree_elevated(self, root_pid: int) -> bool:
         """Like `end_tree`, with administrator rights: Windows asks the user for them (UAC).
 
-        Returns False when the user refuses.
+        Returns False when the user refuses; raises `ElevationFailed` when Windows cannot ask.
         """
         ...

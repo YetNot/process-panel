@@ -407,6 +407,20 @@ def test_refused_administrator_rights_are_reported_and_leave_the_run_running(sys
     assert [run.root_pid for run in service.list_runs()] == [vite]
 
 
+def test_administrator_rights_windows_cannot_ask_for_are_reported_and_leave_the_run_running(
+    system: FakeSystem,
+) -> None:
+    _, vite, tree = admin_dev_run(system)
+    system.fail_elevation("Запрос прав администратора отключён политикой.")
+
+    result = make_service(system).stop_by_port(5173)
+
+    assert result.outcome is StopOutcome.ELEVATION_FAILED
+    assert result.error == "Запрос прав администратора отключён политикой."
+    assert result.run is not None and result.run.root_pid == vite
+    assert all(system.is_alive(pid) for pid in tree)
+
+
 def test_admin_npm_script_with_a_readable_command_line_is_a_run_without_project(system: FakeSystem) -> None:
     # Windows may let a non-administrator read an elevated process's command line but not its working folder.
     system.add_project(r"C:\dev\shop")

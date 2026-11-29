@@ -6,8 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
 
-from process_panel.runs import Run, find_runs
-from process_panel.system import System
+from process_panel.runs import Run, RunId, find_runs
+from process_panel.system import ElevationFailed, System
 
 
 class StopOutcome(Enum):
@@ -20,6 +20,8 @@ class StopOutcome(Enum):
     NO_RUN = auto()
     ELEVATION_REFUSED = auto()
     """The Run runs as administrator and the user refused the administrator prompt; nothing was ended."""
+    ELEVATION_FAILED = auto()
+    """The Run runs as administrator and Windows could not ask for administrator rights; nothing was ended."""
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,8 @@ class StopResult:
     run: Run | None = None
     """The Run the Stop was made on, as it was just before the Stop."""
     busy_ports: tuple[int, ...] = ()
+    error: str = ""
+    """For ELEVATION_FAILED: why Windows could not ask for administrator rights."""
 
 
 class RunStatus(Enum):
@@ -48,8 +52,8 @@ class PanelService:
         self._system = system
         self._stop_timeout = stop_timeout
         self._poll_interval = poll_interval
-        self._stopped: dict[tuple[int, float | None], Run] = {}
-        """Runs stopped through this instance, by identity: root PID and its start time."""
+        self._stopped: dict[RunId, Run] = {}
+        """Runs stopped through this instance, by identity."""
         self._stopped_lock = threading.Lock()
 
     def list_runs(self) -> list[Run]:
@@ -62,7 +66,7 @@ class PanelService:
         stopped one (possible only when start times are unreadable).
         """
         live = self.list_runs()
-        live_ids = {_identity(run) for run in live}
+        live_ids = {run.id for run in live}
         with self._stopped_lock:
             stopped = [run for key, run in self._stopped.items() if key not in live_ids]
         return [RunWithStatus(run, RunStatus.RUNNING) for run in live] + [
@@ -75,10 +79,14 @@ class PanelService:
     def stop_by_pid(self, root_pid: int) -> StopResult:
         return self._remember(self._stop(lambda run: run.root_pid == root_pid))
 
+    def stop_run(self, run_id: RunId) -> StopResult:
+        """Stop the Run with this identity; NO_RUN when its root PID now belongs to another process."""
+        return self._remember(self._stop(lambda run: run.id == run_id))
+
     def _remember(self, result: StopResult) -> StopResult:
         if result.outcome is StopOutcome.STOPPED and result.run is not None:
             with self._stopped_lock:
-                self._stopped[_identity(result.run)] = result.run
+                self._stopped[result.run.id] = result.run
         return result
 
     def _stop(self, matches: Callable[[Run], bool]) -> StopResult:
@@ -87,8 +95,12 @@ class PanelService:
             return StopResult(StopOutcome.NO_RUN)
         if run.accessible:
             self._system.end_tree(run.root_pid)
-        elif not self._system.end_tree_elevated(run.root_pid):
-            return StopResult(StopOutcome.ELEVATION_REFUSED, run)
+        else:
+            try:
+                if not self._system.end_tree_elevated(run.root_pid):
+                    return StopResult(StopOutcome.ELEVATION_REFUSED, run)
+            except ElevationFailed as error:
+                return StopResult(StopOutcome.ELEVATION_FAILED, run, error=str(error))
         return self._wait_until_ended(run)
 
     def _wait_until_ended(self, run: Run) -> StopResult:
@@ -108,7 +120,3 @@ class PanelService:
             return StopResult(StopOutcome.STILL_RUNNING, run)
         return StopResult(StopOutcome.STOPPED, run)
 
-
-def _identity(run: Run) -> tuple[int, float | None]:
-    """A Run is the same Run when its root has the same PID and start time."""
-    return run.root_pid, run.started_at

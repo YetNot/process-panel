@@ -169,11 +169,15 @@ async function stop(run) {
     const response = await fetch("/api/stop", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pid: run.root_pid }),
+      body: JSON.stringify({ pid: run.root_pid, started_at: run.started_at }),
     });
-    if (!response.ok) throw new Error(String(response.status));
-    const result = await response.json();
-    message = { text: result.message, ok: result.outcome === "stopped", label: run.label };
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = result && typeof result.detail === "string" ? result.detail : `ошибка ${response.status}`;
+      message = { text: `Панель не выполнила остановку: ${detail}`, ok: false, label: run.label };
+    } else {
+      message = { text: result.message, ok: result.outcome === "stopped", label: run.label };
+    }
   } catch {
     message = { text: "Не удалось связаться с панелью: остановка не выполнена или её результат неизвестен.",
                 ok: false, label: run.label };

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 
 from process_panel.npm_cli import script_of
-from process_panel.system import ProcessInfo
+from process_panel.system import NODE_EXE, ProcessInfo
 
 
 @dataclass(frozen=True)
@@ -13,6 +13,17 @@ class Project:
     name: str
     """The Project's folder name."""
     path: str
+
+
+@dataclass(frozen=True)
+class RunId:
+    """A Run is the same Run when its root has the same PID and start time.
+
+    The PID alone is not enough: Windows gives a dead process's PID to new processes.
+    """
+
+    root_pid: int
+    started_at: float | None
 
 
 @dataclass(frozen=True)
@@ -26,6 +37,10 @@ class Run:
     """Start time of the root process, seconds since the epoch; None when it could not be read."""
     processes: frozenset[tuple[int, float | None]] = field(repr=False)
     """(PID, start time) of every process in the Run's tree, to tell whether a Stop ended them."""
+
+    @property
+    def id(self) -> RunId:
+        return RunId(self.root_pid, self.started_at)
     accessible: bool = True
     """False when the root runs as administrator: a Stop then asks for administrator
     rights. Internal only; the Panel does not show it."""
@@ -54,7 +69,7 @@ def find_runs(snapshot: Iterable[ProcessInfo], is_project_folder: Callable[[str]
 
 def _script_or_unknown(proc: ProcessInfo) -> str | None:
     """The npm script `proc` runs; "" for an inaccessible `node.exe` on a port; None when it runs none."""
-    if not proc.accessible and not proc.cmdline and proc.ports and proc.name.lower() == "node.exe":
+    if not proc.accessible and not proc.cmdline and proc.ports and proc.name.lower() == NODE_EXE:
         return ""
     return script_of(proc.cmdline)
 

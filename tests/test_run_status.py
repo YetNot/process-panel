@@ -5,6 +5,7 @@ from types import EllipsisType
 import pytest
 
 from fake_system import NODE, NPM_CLI, FakeSystem
+from process_panel.runs import RunId
 from process_panel.service import PanelService, RunStatus, StopOutcome
 
 
@@ -130,3 +131,27 @@ def test_run_that_ended_on_its_own_leaves_the_list_rather_than_showing_stopped(s
     system.exit(npm)
 
     assert service.list_runs_with_status() == []
+
+def test_stop_of_a_run_by_its_identity_ends_it(system: FakeSystem) -> None:
+    npm, vite = dev_run(system)
+    service = make_service(system)
+    [run] = service.list_runs()
+
+    result = service.stop_run(run.id)
+
+    assert result.outcome is StopOutcome.STOPPED
+    assert not system.is_alive(npm) and not system.is_alive(vite)
+
+
+def test_stop_by_identity_leaves_alone_a_new_run_that_reused_the_root_pid(system: FakeSystem) -> None:
+    # The page showed a Run; before the click it ended, and Windows gave its PID to a new npm script.
+    npm, _ = dev_run(system)
+    service = make_service(system)
+    [shown] = service.list_runs()
+    system.exit(npm)
+    reused = npm_with_pid(system, npm, "run", "preview")
+
+    result = service.stop_run(RunId(root_pid=npm, started_at=shown.started_at))
+
+    assert result.outcome is StopOutcome.NO_RUN
+    assert system.is_alive(reused)

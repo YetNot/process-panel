@@ -3,7 +3,7 @@
 from pathlib import PureWindowsPath
 from types import EllipsisType
 
-from process_panel.system import ProcessInfo
+from process_panel.system import ElevationFailed, ProcessInfo
 
 NODE = r"C:\Program Files\nodejs\node.exe"
 NPM_CLI = r"C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js"
@@ -18,6 +18,7 @@ class FakeSystem:
         """pid -> how many snapshots it stays in after it is ended."""
         self._dying: dict[int, int] = {}
         self._refuse_elevation = False
+        self._elevation_error: str | None = None
         self.elevation_prompts = 0
         """How many times the administrator prompt (UAC) was shown."""
         self._next_pid = 1000
@@ -106,6 +107,10 @@ class FakeSystem:
         """The user answers «No» to the administrator prompt."""
         self._refuse_elevation = True
 
+    def fail_elevation(self, message: str) -> None:
+        """Windows cannot show the administrator prompt (for example, a policy forbids it)."""
+        self._elevation_error = message
+
     def is_alive(self, pid: int) -> bool:
         return pid in self._procs
 
@@ -127,6 +132,8 @@ class FakeSystem:
         self._end_tree(root_pid, elevated=False)
 
     def end_tree_elevated(self, root_pid: int) -> bool:
+        if self._elevation_error is not None:
+            raise ElevationFailed(self._elevation_error)
         self.elevation_prompts += 1
         if self._refuse_elevation:
             return False

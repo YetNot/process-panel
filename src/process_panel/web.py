@@ -13,11 +13,13 @@ from importlib.resources import files
 from typing import Literal
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from process_panel.runs import RunId
 from process_panel.service import PanelService, RunStatus, RunWithStatus, StopResult
 from process_panel.texts import RUN_STATUS_TEXT, describe, format_uptime, stop_message
 
@@ -45,10 +47,18 @@ class RunView(BaseModel):
 
 
 class StopRequest(BaseModel):
-    """Exactly one of `port` and `pid` (the Run's root PID)."""
+    """Exactly one of `port` and `pid` (the Run's root PID).
+
+    With `pid`, the page also sends `started_at` (the root's start time, possibly
+    null): the Stop then refuses a new process that reused the PID.
+    """
 
     port: int | None = Field(default=None, ge=1, le=65535)
     pid: int | None = Field(default=None, ge=1)
+    started_at: float | None = None
+
+
+INVALID_STOP_REQUEST = "Неверный запрос остановки: укажите либо port (от 1 до 65535), либо pid (целое число больше 0)."
 
 
 class StopView(BaseModel):
@@ -64,6 +74,10 @@ def create_app(service: PanelService) -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[HOST, "localhost"])
     page = files("process_panel").joinpath("page.html").read_text(encoding="utf-8")
 
+    @app.exception_handler(RequestValidationError)
+    def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
+        return JSONResponse({"detail": INVALID_STOP_REQUEST}, status_code=422)
+
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
         return page
@@ -77,10 +91,13 @@ def create_app(service: PanelService) -> FastAPI:
     @app.post("/api/stop", response_model=StopView)
     def stop(request: StopRequest) -> StopView | JSONResponse:
         if request.pid is not None and request.port is None:
-            return _stop_view(service.stop_by_pid(request.pid), f"Нет запуска с PID {request.pid}: он уже завершился.")
+            no_run = f"Нет запуска с PID {request.pid}: он уже завершился."
+            if "started_at" in request.model_fields_set:
+                return _stop_view(service.stop_run(RunId(request.pid, request.started_at)), no_run)
+            return _stop_view(service.stop_by_pid(request.pid), no_run)
         if request.port is not None and request.pid is None:
             return _stop_view(service.stop_by_port(request.port), f"На порту {request.port} нет запуска.")
-        return JSONResponse({"detail": "Укажите либо port, либо pid."}, status_code=422)
+        return JSONResponse({"detail": INVALID_STOP_REQUEST}, status_code=422)
 
     return app
 
