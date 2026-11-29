@@ -1,5 +1,6 @@
 """The Panel service: the one entry point for the terminal and the web page."""
 
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -28,20 +29,56 @@ class StopResult:
     busy_ports: tuple[int, ...] = ()
 
 
+class RunStatus(Enum):
+    RUNNING = auto()
+    STOPPED = auto()
+    """Stopped through this service instance, with its Run ports free."""
+
+
+@dataclass(frozen=True)
+class RunWithStatus:
+    run: Run
+    """For a stopped Run: the Run as it was just before the Stop, with its last known ports."""
+    status: RunStatus
+
+
 class PanelService:
     def __init__(self, system: System, *, stop_timeout: float = 5.0, poll_interval: float = 0.2) -> None:
         self._system = system
         self._stop_timeout = stop_timeout
         self._poll_interval = poll_interval
+        self._stopped: dict[tuple[int, float | None], Run] = {}
+        """Runs stopped through this instance, by identity: root PID and its start time."""
+        self._stopped_lock = threading.Lock()
 
     def list_runs(self) -> list[Run]:
         return find_runs(self._system.snapshot(), self._system.is_project_folder)
 
+    def list_runs_with_status(self) -> list[RunWithStatus]:
+        """Live Runs as running, then Runs stopped through this instance as stopped.
+
+        A live Run always shows as running, even when its identity matches a
+        stopped one (possible only when start times are unreadable).
+        """
+        live = self.list_runs()
+        live_ids = {_identity(run) for run in live}
+        with self._stopped_lock:
+            stopped = [run for key, run in self._stopped.items() if key not in live_ids]
+        return [RunWithStatus(run, RunStatus.RUNNING) for run in live] + [
+            RunWithStatus(run, RunStatus.STOPPED) for run in stopped
+        ]
+
     def stop_by_port(self, port: int) -> StopResult:
-        return self._stop(lambda run: port in run.ports)
+        return self._remember(self._stop(lambda run: port in run.ports))
 
     def stop_by_pid(self, root_pid: int) -> StopResult:
-        return self._stop(lambda run: run.root_pid == root_pid)
+        return self._remember(self._stop(lambda run: run.root_pid == root_pid))
+
+    def _remember(self, result: StopResult) -> StopResult:
+        if result.outcome is StopOutcome.PORTS_FREE and result.run is not None:
+            with self._stopped_lock:
+                self._stopped[_identity(result.run)] = result.run
+        return result
 
     def _stop(self, matches: Callable[[Run], bool]) -> StopResult:
         run = next((r for r in self.list_runs() if matches(r)), None)
@@ -69,3 +106,8 @@ class PanelService:
         if alive:
             return StopResult(StopOutcome.STILL_RUNNING, run)
         return StopResult(StopOutcome.PORTS_FREE, run)
+
+
+def _identity(run: Run) -> tuple[int, float | None]:
+    """A Run is the same Run when its root has the same PID and start time."""
+    return run.root_pid, run.started_at

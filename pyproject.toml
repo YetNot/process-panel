@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "The Panel: shows current npm-script Runs and stops them"
 requires-python = ">=3.13"
 dependencies = [
+    "fastapi>=0.165.0",
     "psutil>=7.0",
+    "uvicorn>=0.55.0",
 ]
 
 [project.scripts]

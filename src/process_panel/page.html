@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Панель запусков</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1d1d1f; --muted: #6e6e73; --line: #e3e3e8; --head: #f5f5f7;
+    --ok: #1a7f37; --err: #c62828; --link: #0a58ca; --btn: #fff; --btn-line: #c7c7cc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e; --fg: #f2f2f7; --muted: #a1a1a6; --line: #3a3a3c; --head: #2c2c2e;
+      --ok: #4ac26b; --err: #ff6b6b; --link: #6ea8fe; --btn: #2c2c2e; --btn-line: #48484a;
+    }
+  }
+  body { margin: 0; padding: 16px 24px; background: var(--bg); color: var(--fg);
+         font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; }
+  #updated { color: var(--muted); }
+  #notice { margin: 0 0 12px; }
+  #notice:empty { display: none; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--head); font-weight: 600; white-space: nowrap; }
+  td.path { color: var(--muted); word-break: break-all; }
+  td.num { white-space: nowrap; }
+  tr.stopped td { color: var(--muted); }
+  a { color: var(--link); }
+  button { font: inherit; padding: 3px 12px; border: 1px solid var(--btn-line); border-radius: 6px;
+           background: var(--btn); color: var(--fg); cursor: pointer; }
+  button:disabled { cursor: default; opacity: 0.6; }
+  .ok { color: var(--ok); }
+  .err { color: var(--err); }
+  .msg { display: block; margin-top: 4px; font-size: 13px; }
+  #empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Панель запусков</h1>
+  <button id="refresh" type="button">Обновить</button>
+  <span id="updated"></span>
+</header>
+<p id="notice"></p>
+<table>
+  <thead>
+    <tr>
+      <th>Проект</th><th>Скрипт</th><th>Порты</th><th>Время жизни</th><th>PID</th>
+      <th>Путь</th><th>Статус</th><th></th>
+    </tr>
+  </thead>
+  <tbody id="runs"></tbody>
+</table>
+<p id="empty" hidden>Запусков нет: ни один npm-скрипт сейчас не работает.</p>
+<script>
+"use strict";
+const REFRESH_MS = 3000;
+const DASH = "—";
+const stopping = new Set();      // keys of Runs whose Stop is in progress
+const messages = new Map();      // key -> {text, ok, label}: the result of the last Stop of that Run
+let loading = false;
+
+const keyOf = (run) => `${run.root_pid}:${run.started_at}`;
+const labelOf = (run) => `${run.project_name ?? DASH} (${run.script}, PID ${run.root_pid})`;
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function portsCell(run) {
+  const td = el("td", undefined, "num");
+  if (run.ports.length === 0) { td.textContent = "без порта"; return td; }
+  run.ports.forEach((port, i) => {
+    if (i > 0) td.append(", ");
+    if (run.status === "running") {
+      const a = el("a", String(port));
+      a.href = `http://localhost:${port}`;
+      a.target = "_blank";
+      a.rel = "noopener";
+      td.append(a);
+    } else {
+      td.append(String(port));
+    }
+  });
+  return td;
+}
+
+function statusCell(run) {
+  const td = el("td");
+  const running = run.status === "running";
+  td.append(el("span", running ? "Работает" : "Остановлен", running ? "" : "ok"));
+  const message = messages.get(keyOf(run));
+  if (message) td.append(el("span", message.text, `msg ${message.ok ? "ok" : "err"}`));
+  return td;
+}
+
+function actionCell(run) {
+  const td = el("td");
+  if (run.status !== "running") return td;
+  const key = keyOf(run);
+  const busy = stopping.has(key);
+  const button = el("button", busy ? "Останавливаю…" : "Остановить");
+  button.type = "button";
+  button.disabled = busy;
+  button.addEventListener("click", () => stop(run));
+  td.append(button);
+  return td;
+}
+
+function render(runs) {
+  const keys = new Set(runs.map(keyOf));
+  const rows = runs.map((run) => {
+    const tr = el("tr", undefined, run.status);
+    tr.append(
+      el("td", run.project_name ?? DASH),
+      el("td", run.script),
+      portsCell(run),
+      el("td", run.uptime ?? DASH, "num"),
+      el("td", String(run.root_pid), "num"),
+      el("td", run.project_path ?? DASH, "path"),
+      statusCell(run),
+      actionCell(run),
+    );
+    return tr;
+  });
+  document.getElementById("runs").replaceChildren(...rows);
+  document.getElementById("empty").hidden = runs.length > 0;
+
+  // A Stop result whose Run left the list is shown above the table instead.
+  const notice = document.getElementById("notice");
+  for (const [key, message] of messages) {
+    if (!keys.has(key) && !stopping.has(key)) {
+      notice.replaceChildren(el("span", `${message.label}: ${message.text}`, message.ok ? "ok" : "err"));
+      messages.delete(key);
+    }
+  }
+}
+
+async function load() {
+  if (loading) return;
+  loading = true;
+  try {
+    const response = await fetch("/api/runs", { cache: "no-store" });
+    if (!response.ok) throw new Error(String(response.status));
+    render(await response.json());
+    document.getElementById("updated").textContent =
+      `Обновлено в ${new Date().toLocaleTimeString("ru-RU")}`;
+  } catch {
+    document.getElementById("updated").replaceChildren(
+      el("span", "Нет связи с панелью: возможно, panel web закрыт.", "err"));
+  } finally {
+    loading = false;
+  }
+}
+
+async function stop(run) {
+  const key = keyOf(run);
+  stopping.add(key);
+  messages.delete(key);
+  document.getElementById("notice").replaceChildren();
+  await waitAndLoad();
+  let message;
+  try {
+    const response = await fetch("/api/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pid: run.root_pid }),
+    });
+    if (!response.ok) throw new Error(String(response.status));
+    const result = await response.json();
+    message = { text: result.message, ok: result.outcome === "ports_free", label: labelOf(run) };
+  } catch {
+    message = { text: "Не удалось связаться с панелью: остановка не выполнена или её результат неизвестен.",
+                ok: false, label: labelOf(run) };
+  }
+  stopping.delete(key);
+  messages.set(key, message);
+  await waitAndLoad();
+}
+
+async function waitAndLoad() {
+  while (loading) await new Promise((resolve) => setTimeout(resolve, 50));
+  await load();
+}
+
+document.getElementById("refresh").addEventListener("click", load);
+setInterval(load, REFRESH_MS);
+load();
+</script>
+</body>
+</html>

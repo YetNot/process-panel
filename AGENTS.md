@@ -18,7 +18,7 @@ Terminal:
 - `panel stop <port>` performs a **Stop** on the **Run** that holds that port.
 - `panel stop --pid <pid>` performs a **Stop** on a **Run** with no port.
 
-Web page (not built yet, issue #3):
+Web page:
 
 - `panel web` serves the page at **http://127.0.0.1:4747** and opens the browser. If port 4747 is taken, the command says so and exits.
 - The page listens on `127.0.0.1` only, with no password. It refreshes itself every ~3 seconds and has a «Обновить» button.
