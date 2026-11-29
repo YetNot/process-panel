@@ -11,7 +11,8 @@ USAGE = """\
 Использование:
   panel                    показать текущие запуски npm-скриптов
   panel stop <порт>        остановить запуск, который держит этот порт
-  panel stop --pid <pid>   остановить запуск по PID корня (столбец PID в таблице)"""
+  panel stop --pid <pid>   остановить запуск по PID корня (столбец PID в таблице)
+  panel web                открыть панель в браузере: http://127.0.0.1:4747 (Ctrl+C закрывает)"""
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -29,6 +30,10 @@ def main(argv: list[str] | None = None) -> int:
         case ["-h" | "--help" | "help"]:
             print(USAGE)
             return EXIT_OK
+        case ["web"]:
+            from process_panel.web import serve  # FastAPI loads only for the page, so `panel` stays fast
+
+            return serve(service)
         case ["stop", "--pid", text]:
             if (pid := _parse_number(text, "PID")) is None:
                 return EXIT_USAGE
@@ -54,7 +59,7 @@ def show_runs(service: PanelService) -> int:
             run.project.name if run.project else "—",
             run.script,
             _format_ports(run.ports),
-            _format_uptime(now - run.started_at) if run.started_at is not None else "—",
+            format_uptime(now - run.started_at) if run.started_at is not None else "—",
             str(run.root_pid),
             run.project.path if run.project else "—",
         )
@@ -103,7 +108,7 @@ def _format_ports(ports: tuple[int, ...]) -> str:
     return ", ".join(map(str, ports)) if ports else "без порта"
 
 
-def _format_uptime(seconds: float) -> str:
+def format_uptime(seconds: float) -> str:
     minutes, secs = divmod(max(int(seconds), 0), 60)
     hours, minutes = divmod(minutes, 60)
     days, hours = divmod(hours, 24)
