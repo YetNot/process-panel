@@ -132,6 +132,7 @@ def test_run_that_ended_on_its_own_leaves_the_list_rather_than_showing_stopped(s
 
     assert service.list_runs_with_status() == []
 
+
 def test_stop_of_a_run_by_its_identity_ends_it(system: FakeSystem) -> None:
     npm, vite = dev_run(system)
     service = make_service(system)

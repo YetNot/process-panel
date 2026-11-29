@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from process_panel.runs import RunId
-from process_panel.service import PanelService, RunStatus, RunWithStatus, StopResult
+from process_panel.service import PanelService, RunStatus, RunWithStatus, StopOutcome, StopResult
 from process_panel.texts import RUN_STATUS_TEXT, describe, format_uptime, stop_message
 
 HOST = "127.0.0.1"
@@ -58,12 +58,28 @@ class StopRequest(BaseModel):
     started_at: float | None = None
 
 
-INVALID_STOP_REQUEST = "Неверный запрос остановки: укажите либо port (от 1 до 65535), либо pid (целое число больше 0)."
+INVALID_STOP_REQUEST = (
+    "Неверный запрос остановки: нужен либо port (от 1 до 65535), "
+    "либо pid (целое число больше 0) и started_at (число или null)."
+)
+"""/api/stop is the only operation with a request body, so every validation error is about it."""
+
+
+StopCode = Literal["stopped", "ports_busy", "still_running", "no_run", "elevation_refused", "elevation_failed"]
+
+STOP_CODES: dict[StopOutcome, StopCode] = {
+    StopOutcome.STOPPED: "stopped",
+    StopOutcome.PORTS_BUSY: "ports_busy",
+    StopOutcome.STILL_RUNNING: "still_running",
+    StopOutcome.NO_RUN: "no_run",
+    StopOutcome.ELEVATION_REFUSED: "elevation_refused",
+    StopOutcome.ELEVATION_FAILED: "elevation_failed",
+}
+"""The API's name for each Stop outcome; the page treats only `stopped` as success."""
 
 
 class StopView(BaseModel):
-    outcome: str
-    """The `StopOutcome`'s name in lower case, e.g. `stopped`."""
+    outcome: StopCode
     message: str
     busy_ports: list[int]
 
@@ -75,7 +91,7 @@ def create_app(service: PanelService) -> FastAPI:
     page = files("process_panel").joinpath("page.html").read_text(encoding="utf-8")
 
     @app.exception_handler(RequestValidationError)
-    def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
+    def invalid_stop_request(request: Request, error: RequestValidationError) -> JSONResponse:
         return JSONResponse({"detail": INVALID_STOP_REQUEST}, status_code=422)
 
     @app.get("/", response_class=HTMLResponse)
@@ -164,7 +180,7 @@ def _run_view(listed: RunWithStatus, now: float) -> RunView:
 
 def _stop_view(result: StopResult, no_run_message: str) -> StopView:
     return StopView(
-        outcome=result.outcome.name.lower(),
+        outcome=STOP_CODES[result.outcome],
         message=stop_message(result, no_run_message),
         busy_ports=list(result.busy_ports),
     )

@@ -173,8 +173,10 @@ async function stop(run) {
     });
     const result = await response.json().catch(() => null);
     if (!response.ok) {
-      const detail = result && typeof result.detail === "string" ? result.detail : `ошибка ${response.status}`;
-      message = { text: `Панель не выполнила остановку: ${detail}`, ok: false, label: run.label };
+      const text = response.status === 422 && result && typeof result.detail === "string"
+        ? result.detail
+        : `Панель ответила ошибкой ${response.status}: результат остановки неизвестен, обновите список.`;
+      message = { text, ok: false, label: run.label };
     } else {
       message = { text: result.message, ok: result.outcome === "stopped", label: run.label };
     }

@@ -37,13 +37,13 @@ class Run:
     """Start time of the root process, seconds since the epoch; None when it could not be read."""
     processes: frozenset[tuple[int, float | None]] = field(repr=False)
     """(PID, start time) of every process in the Run's tree, to tell whether a Stop ended them."""
+    accessible: bool = True
+    """False when the root runs as administrator: a Stop then asks for administrator
+    rights. Internal only; the Panel does not show it."""
 
     @property
     def id(self) -> RunId:
         return RunId(self.root_pid, self.started_at)
-    accessible: bool = True
-    """False when the root runs as administrator: a Stop then asks for administrator
-    rights. Internal only; the Panel does not show it."""
 
 
 def find_runs(snapshot: Iterable[ProcessInfo], is_project_folder: Callable[[str], bool]) -> list[Run]:
