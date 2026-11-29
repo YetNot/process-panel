@@ -64,7 +64,7 @@ const messages = new Map();      // key -> {text, ok, label}: the result of the 
 let loading = false;
 
 const keyOf = (run) => `${run.root_pid}:${run.started_at}`;
-const labelOf = (run) => `${run.project_name ?? DASH} (${run.script}, PID ${run.root_pid})`;
+const labelOf = (run) => `${run.project_name ?? DASH} (${run.script || DASH}, PID ${run.root_pid})`;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -119,7 +119,7 @@ function render(runs) {
     const tr = el("tr", undefined, run.status);
     tr.append(
       el("td", run.project_name ?? DASH),
-      el("td", run.script),
+      el("td", run.script || DASH),
       portsCell(run),
       el("td", run.uptime ?? DASH, "num"),
       el("td", String(run.root_pid), "num"),

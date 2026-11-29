@@ -49,7 +49,7 @@ class StopRequest(BaseModel):
 
 
 class StopView(BaseModel):
-    outcome: Literal["ports_free", "ports_busy", "still_running", "no_run"]
+    outcome: Literal["ports_free", "ports_busy", "still_running", "no_run", "elevation_refused"]
     message: str
     busy_ports: list[int]
 
@@ -153,6 +153,12 @@ def _stop_view(result: StopResult, no_run_message: str) -> StopView:
             return StopView(outcome="still_running", message=message, busy_ports=[])
         case StopOutcome.NO_RUN:
             return StopView(outcome="no_run", message=no_run_message, busy_ports=[])
+        case StopOutcome.ELEVATION_REFUSED:
+            message = (
+                "Остановка не выполнена: запуск работает от администратора, "
+                "а права администратора не выданы (запрос Windows отклонён)."
+            )
+            return StopView(outcome="elevation_refused", message=message, busy_ports=[])
 
 
 def _join(ports: tuple[int, ...]) -> str:

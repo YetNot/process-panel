@@ -69,8 +69,15 @@ class PsutilSystem:
             lpParameters=f"/PID {int(root_pid)} /T /F",
             nShow=_SW_HIDE,
         )
-        if not _shell32.ShellExecuteExW(ctypes.byref(info)):
+        # ShellExecuteExW wants COM on the calling thread; `panel web` calls it from a worker thread.
+        com = _ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED | _COINIT_DISABLE_OLE1DDE)
+        try:
+            started = _shell32.ShellExecuteExW(ctypes.byref(info))
             error = ctypes.get_last_error()
+        finally:
+            if com >= 0:  # S_OK or S_FALSE: balance it; RPC_E_CHANGED_MODE leaves COM as it was
+                _ole32.CoUninitialize()
+        if not started:
             if error == _ERROR_CANCELLED:
                 return False
             raise ctypes.WinError(error)
@@ -87,6 +94,8 @@ _SW_HIDE = 0
 _ERROR_CANCELLED = 1223
 """ShellExecuteExW fails with it when the user answers «No» to the UAC prompt."""
 _TASKKILL_TIMEOUT_MS = 10_000
+_COINIT_APARTMENTTHREADED = 0x2
+_COINIT_DISABLE_OLE1DDE = 0x4
 
 
 class _ShellExecuteInfo(ctypes.Structure):
@@ -114,6 +123,11 @@ class _ShellExecuteInfo(ctypes.Structure):
 _shell32 = ctypes.WinDLL("shell32", use_last_error=True)
 _shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(_ShellExecuteInfo)]
 _shell32.ShellExecuteExW.restype = wintypes.BOOL
+_ole32 = ctypes.WinDLL("ole32")
+_ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+_ole32.CoInitializeEx.restype = ctypes.c_long
+_ole32.CoUninitialize.argtypes = []
+_ole32.CoUninitialize.restype = None
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 _kernel32.WaitForSingleObject.restype = wintypes.DWORD
