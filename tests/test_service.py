@@ -166,6 +166,23 @@ def test_orphan_older_than_its_reused_parent_pid_is_not_part_of_the_run(system: 
     assert run.ports == ()
 
 
+def test_stop_leaves_alone_an_orphan_older_than_its_reused_parent_pid(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\shop")
+    postgres = system.spawn("postgres.exe", parent=4242, ports=(5432,), started_at=1_600_000_000.0)
+    system.spawn(
+        "node.exe",
+        pid=4242,
+        parent=system.terminal(),
+        cmdline=("node.exe", "npm-cli.js", "run", "dev"),
+        cwd=r"C:\dev\shop",
+    )
+
+    result = make_service(system).stop_by_pid(4242)
+
+    assert result.outcome is StopOutcome.PORTS_FREE
+    assert system.is_alive(postgres)
+
+
 def nested_dev_run(system: FakeSystem) -> tuple[int, int, list[int]]:
     """`npm run dev` in shop that runs two nested npm scripts; returns (terminal, root, tree)."""
     system.add_project(r"C:\dev\shop")

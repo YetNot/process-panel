@@ -122,7 +122,6 @@ class FakeSystem:
             elif pid not in self._never_end:
                 del self._procs[pid]
 
-
     def _is_child(self, proc: ProcessInfo, parent_pid: int) -> bool:
         """Like psutil's `children()`: a process older than its parent PID is an orphan of a reused PID."""
         parent = self._procs[parent_pid]

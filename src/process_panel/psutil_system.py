@@ -41,6 +41,8 @@ class PsutilSystem:
             tree = [root, *root.children(recursive=True)]
         except psutil.NoSuchProcess:
             return
+        except psutil.AccessDenied:
+            tree = [root]  # the service's check after the Stop reports whatever is left
         for proc in tree:
             try:
                 proc.kill()
