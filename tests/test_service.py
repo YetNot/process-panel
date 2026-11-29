@@ -122,6 +122,10 @@ def test_npm_started_through_a_node_manager_shim_is_found(system: FakeSystem, no
         (("--prefix", "web", "run", "dev"), "dev"),
         (("-w", "packages/web", "run-script", "dev"), "dev"),
         (("--prefix", "web", "start"), "start"),
+        (("run", "-w", "packages/web", "dev"), "dev"),
+        (("run", "--workspace=packages/web", "--if-present", "dev"), "dev"),
+        (("t",), "test"),
+        (("tst",), "test"),
     ],
 )
 def test_script_is_read_from_run_run_script_and_shorthands(
@@ -137,13 +141,7 @@ def test_script_is_read_from_run_run_script_and_shorthands(
 
 def test_run_start_time_is_the_start_time_of_the_root(system: FakeSystem) -> None:
     system.add_project(r"C:\dev\shop")
-    npm = system.spawn(
-        "node.exe",
-        parent=system.terminal(),
-        cmdline=("node.exe", "npm-cli.js", "run", "dev"),
-        cwd=r"C:\dev\shop",
-        started_at=1_700_000_500.0,
-    )
+    npm = system.npm("run", "dev", cwd=r"C:\dev\shop", parent=system.terminal(), started_at=1_700_000_500.0)
     system.spawn("node.exe", parent=npm, cmdline=("node.exe", "vite.js"), started_at=1_700_000_501.0)
 
     [run] = make_service(system).list_runs()
@@ -208,7 +206,7 @@ def test_stop_on_a_port_without_a_run_reports_no_run_and_stops_nothing(system: F
 def test_ports_still_held_after_the_stop_are_reported_busy(system: FakeSystem) -> None:
     _, npm, tree = nested_dev_run(system)
     server = tree[-1]
-    system.make_unkillable(server)
+    system.make_never_end(server)
 
     result = make_service(system).stop_by_port(5173)
 
@@ -273,7 +271,7 @@ def test_stop_of_a_run_without_ports_whose_processes_survive_is_not_reported_as_
     system.add_project(r"C:\dev\lib")
     npm = system.npm("run", "watch", cwd=r"C:\dev\lib", parent=system.terminal())
     tsc = system.node("tsc", "--watch", parent=npm)
-    system.make_unkillable(tsc)
+    system.make_never_end(tsc)
 
     result = make_service(system).stop_by_pid(npm)
 
@@ -292,13 +290,7 @@ def test_process_with_an_unreadable_start_time_still_belongs_to_its_run(system: 
 
 def test_run_whose_root_start_time_is_unreadable_has_no_start_time(system: FakeSystem) -> None:
     system.add_project(r"C:\dev\shop")
-    npm = system.spawn(
-        "node.exe",
-        parent=system.terminal(),
-        cmdline=("node.exe", "npm-cli.js", "run", "dev"),
-        cwd=r"C:\dev\shop",
-        started_at=None,
-    )
+    npm = system.npm("run", "dev", cwd=r"C:\dev\shop", parent=system.terminal(), started_at=None)
     system.node("vite.js", parent=npm, ports=(5173,))
 
     [run] = make_service(system).list_runs()

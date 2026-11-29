@@ -13,9 +13,9 @@ class FakeSystem:
     def __init__(self) -> None:
         self._procs: dict[int, ProcessInfo] = {}
         self._projects: set[str] = set()
-        self._unkillable: set[int] = set()
+        self._never_end: set[int] = set()
         self._slow_to_exit: dict[int, int] = {}
-        """pid -> how many snapshots it stays in after being killed."""
+        """pid -> how many snapshots it stays in after it is ended."""
         self._dying: dict[int, int] = {}
         self._next_pid = 1000
         self._clock = 1_700_000_000.0
@@ -65,9 +65,11 @@ class FakeSystem:
         node: str = NODE,
         npm_cli: str = NPM_CLI,
         ports: tuple[int, ...] = (),
+        started_at: float | None | EllipsisType = ...,
     ) -> int:
         """An npm process, as `npm.cmd` / `npm.ps1` start it: `node npm-cli.js <args>`."""
-        return self.spawn("node.exe", parent=parent, cmdline=(node, npm_cli, *args), cwd=cwd, ports=ports)
+        cmdline = (node, npm_cli, *args)
+        return self.spawn("node.exe", parent=parent, cmdline=cmdline, cwd=cwd, ports=ports, started_at=started_at)
 
     def node(
         self,
@@ -83,11 +85,12 @@ class FakeSystem:
         """The process ends on its own."""
         del self._procs[pid]
 
-    def make_unkillable(self, pid: int) -> None:
-        self._unkillable.add(pid)
+    def make_never_end(self, pid: int) -> None:
+        """Ending the process has no effect."""
+        self._never_end.add(pid)
 
     def make_slow_to_exit(self, pid: int, snapshots: int) -> None:
-        """Once killed, the process stays in the next `snapshots` snapshots, then is gone."""
+        """Once ended, the process stays in the next `snapshots` snapshots, then is gone."""
         self._slow_to_exit[pid] = snapshots
 
     def is_alive(self, pid: int) -> bool:
@@ -112,12 +115,20 @@ class FakeSystem:
             return
         tree = [root_pid]
         for pid in tree:
-            tree += [p.pid for p in self._procs.values() if p.ppid == pid and p.pid not in tree]
+            tree += [p.pid for p in self._procs.values() if self._is_child(p, pid) and p.pid not in tree]
         for pid in tree:
             if pid in self._slow_to_exit:
                 self._dying[pid] = self._slow_to_exit.pop(pid)
-            elif pid not in self._unkillable:
+            elif pid not in self._never_end:
                 del self._procs[pid]
+
+
+    def _is_child(self, proc: ProcessInfo, parent_pid: int) -> bool:
+        """Like psutil's `children()`: a process older than its parent PID is an orphan of a reused PID."""
+        parent = self._procs[parent_pid]
+        if proc.ppid != parent_pid:
+            return False
+        return proc.started_at is None or parent.started_at is None or proc.started_at >= parent.started_at
 
 
 def _folder_key(folder: str) -> str:

@@ -6,8 +6,11 @@ from pathlib import PureWindowsPath
 
 from process_panel.system import ProcessInfo
 
-SHORTHAND_SCRIPTS = frozenset({"start", "stop", "restart", "test", "t", "tst"})
-"""npm commands that run a script of the same name: `npm start` runs the `start` script."""
+SHORTHAND_SCRIPTS = {"start": "start", "stop": "stop", "restart": "restart", "test": "test", "t": "test", "tst": "test"}
+"""npm commands that run a script directly, and the script each runs: `npm t` runs `test`."""
+
+FLAGS_WITH_VALUE = frozenset({"--prefix", "-C", "--workspace", "-w", "--userconfig", "--cache", "--loglevel", "--script-shell"})
+"""npm flags whose value comes as the next argument (`--prefix web`), so it is not a command or script."""
 
 
 @dataclass(frozen=True)
@@ -125,12 +128,27 @@ def _script(cmdline: tuple[str, ...]) -> str | None:
     npm_args = cmdline[[_is_npm_cli(arg) for arg in cmdline].index(True) + 1 :]
     if "--" in npm_args:
         npm_args = npm_args[: npm_args.index("--")]
-    # Words that are not flags; flag values such as `--prefix web` stay in, so look for known commands.
-    words = [arg for arg in npm_args if not arg.startswith("-")]
+    words = _words(npm_args)
+    # A flag with a value this module does not know leaves the value among the words,
+    # so look for the command instead of taking the first word.
     for i, word in enumerate(words):
         if word in ("run", "run-script"):
             return words[i + 1] if i + 1 < len(words) else None
     for word in words:
         if word in SHORTHAND_SCRIPTS:
-            return word
+            return SHORTHAND_SCRIPTS[word]
     return words[0] if words else None
+
+
+def _words(npm_args: tuple[str, ...]) -> list[str]:
+    """npm arguments without flags and without the values of `FLAGS_WITH_VALUE`."""
+    words = []
+    skip_value = False
+    for arg in npm_args:
+        if skip_value:
+            skip_value = False
+        elif arg in FLAGS_WITH_VALUE:
+            skip_value = True
+        elif not arg.startswith("-"):
+            words.append(arg)
+    return words
