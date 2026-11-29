@@ -16,6 +16,8 @@ class StopOutcome(Enum):
     STILL_RUNNING = auto()
     """The Run ports are free, but processes of the Run did not end."""
     NO_RUN = auto()
+    ELEVATION_REFUSED = auto()
+    """The Run runs as administrator and the user refused the administrator prompt; nothing was ended."""
 
 
 @dataclass(frozen=True)
@@ -45,7 +47,10 @@ class PanelService:
         run = next((r for r in self.list_runs() if matches(r)), None)
         if run is None:
             return StopResult(StopOutcome.NO_RUN)
-        self._system.end_tree(run.root_pid)
+        if run.accessible:
+            self._system.end_tree(run.root_pid)
+        elif not self._system.end_tree_elevated(run.root_pid):
+            return StopResult(StopOutcome.ELEVATION_REFUSED, run)
         return self._wait_until_ended(run)
 
     def _wait_until_ended(self, run: Run) -> StopResult:

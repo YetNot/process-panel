@@ -20,11 +20,15 @@ class Run:
     root_pid: int
     project: Project | None
     script: str
+    """The npm script's name; "" when it could not be read (the Run runs as administrator)."""
     ports: tuple[int, ...]
     started_at: float | None
     """Start time of the root process, seconds since the epoch; None when it could not be read."""
     processes: frozenset[tuple[int, float | None]] = field(repr=False)
     """(PID, start time) of every process in the Run's tree, to tell whether a Stop ended them."""
+    accessible: bool = True
+    """False when the root runs as administrator: a Stop then asks for administrator
+    rights. Internal only; the Panel does not show it."""
 
 
 def find_runs(snapshot: Iterable[ProcessInfo], is_project_folder: Callable[[str], bool]) -> list[Run]:
@@ -32,15 +36,27 @@ def find_runs(snapshot: Iterable[ProcessInfo], is_project_folder: Callable[[str]
 
     An npm process that runs no script (`npm install`, `npm exec`) is not a Run,
     but a script it starts can be.
+
+    A `node.exe` the Panel has no access to (started as administrator) cannot be
+    told to be npm when its command line is unreadable. If it listens on a port,
+    it is treated as an npm script with an unknown name: a Run root unless it has
+    an npm-script ancestor.
     """
     procs = {p.pid: p for p in snapshot}
-    scripts = {pid: script for pid, p in procs.items() if (script := script_of(p.cmdline)) is not None}
+    scripts = {pid: script for pid, p in procs.items() if (script := _script_or_unknown(p)) is not None}
     children = _children(procs)
     return [
         _build_run(procs[pid], script, children, is_project_folder)
         for pid, script in scripts.items()
         if not _has_ancestor_in(procs[pid], scripts.keys(), procs)
     ]
+
+
+def _script_or_unknown(proc: ProcessInfo) -> str | None:
+    """The npm script `proc` runs; "" for an inaccessible `node.exe` on a port; None when it runs none."""
+    if not proc.accessible and not proc.cmdline and proc.ports and proc.name.lower() == "node.exe":
+        return ""
+    return script_of(proc.cmdline)
 
 
 def _parent(proc: ProcessInfo, procs: dict[int, ProcessInfo]) -> ProcessInfo | None:
@@ -104,6 +120,7 @@ def _build_run(
         ports=tuple(sorted({port for p in tree for port in p.ports})),
         started_at=root.started_at,
         processes=frozenset((p.pid, p.started_at) for p in tree),
+        accessible=root.accessible,
     )
 
 

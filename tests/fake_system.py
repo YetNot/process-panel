@@ -17,6 +17,9 @@ class FakeSystem:
         self._slow_to_exit: dict[int, int] = {}
         """pid -> how many snapshots it stays in after it is ended."""
         self._dying: dict[int, int] = {}
+        self._refuse_elevation = False
+        self.elevation_prompts = 0
+        """How many times the administrator prompt (UAC) was shown."""
         self._next_pid = 1000
         self._clock = 1_700_000_000.0
 
@@ -35,8 +38,13 @@ class FakeSystem:
         ports: tuple[int, ...] = (),
         pid: int | None = None,
         started_at: float | None | EllipsisType = ...,
+        accessible: bool = True,
     ) -> int:
-        """Add a process. `started_at` defaults to a fresh, later time; None means unreadable."""
+        """Add a process. `started_at` defaults to a fresh, later time; None means unreadable.
+
+        An inaccessible process (started as administrator) survives `end_tree`;
+        only `end_tree_elevated` ends it.
+        """
         if pid is None:
             pid = self._next_pid
             self._next_pid += 4
@@ -51,6 +59,7 @@ class FakeSystem:
             cwd=cwd,
             started_at=started_at,
             ports=frozenset(ports),
+            accessible=accessible,
         )
         return pid
 
@@ -93,6 +102,10 @@ class FakeSystem:
         """Once ended, the process stays in the next `snapshots` snapshots, then is gone."""
         self._slow_to_exit[pid] = snapshots
 
+    def refuse_elevation(self) -> None:
+        """The user answers «No» to the administrator prompt."""
+        self._refuse_elevation = True
+
     def is_alive(self, pid: int) -> bool:
         return pid in self._procs
 
@@ -111,12 +124,24 @@ class FakeSystem:
         return _folder_key(folder) in self._projects
 
     def end_tree(self, root_pid: int) -> None:
+        self._end_tree(root_pid, elevated=False)
+
+    def end_tree_elevated(self, root_pid: int) -> bool:
+        self.elevation_prompts += 1
+        if self._refuse_elevation:
+            return False
+        self._end_tree(root_pid, elevated=True)
+        return True
+
+    def _end_tree(self, root_pid: int, *, elevated: bool) -> None:
         if root_pid not in self._procs:
             return
         tree = [root_pid]
         for pid in tree:
             tree += [p.pid for p in self._procs.values() if self._is_child(p, pid) and p.pid not in tree]
         for pid in tree:
+            if not elevated and not self._procs[pid].accessible:
+                continue  # access denied, like psutil without administrator rights
             if pid in self._slow_to_exit:
                 self._dying[pid] = self._slow_to_exit.pop(pid)
             elif pid not in self._never_end:

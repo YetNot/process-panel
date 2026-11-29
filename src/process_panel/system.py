@@ -21,6 +21,9 @@ class ProcessInfo:
     """Process start time, seconds since the epoch; None when it could not be read."""
     ports: frozenset[int]
     """TCP ports the process listens on."""
+    accessible: bool = True
+    """False when reading the process was denied (it runs as administrator): its
+    unreadable fields are empty, and only an elevated `end_tree_elevated` can end it."""
 
 
 class System(Protocol):
@@ -34,4 +37,11 @@ class System(Protocol):
 
     def end_tree(self, root_pid: int) -> None:
         """End the process `root_pid` and all its descendants. Never raises for a process that is gone."""
+        ...
+
+    def end_tree_elevated(self, root_pid: int) -> bool:
+        """Like `end_tree`, with administrator rights: Windows asks the user for them (UAC).
+
+        Returns False when the user refuses.
+        """
         ...

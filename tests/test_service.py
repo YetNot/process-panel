@@ -359,3 +359,83 @@ def test_npm_script_started_under_a_non_script_npm_command_is_the_run_root(syste
     [run] = make_service(system).list_runs()
 
     assert (run.root_pid, run.script, run.ports) == (dev, "dev", (5173,))
+
+
+# --- Runs the Panel has no access to (started as administrator) ---------------
+
+
+def test_inaccessible_node_on_a_port_is_a_run_with_empty_unreadable_fields(system: FakeSystem) -> None:
+    node = system.spawn("node.exe", parent=system.terminal(), ports=(5173,), accessible=False)
+
+    [run] = make_service(system).list_runs()
+
+    assert (run.root_pid, run.project, run.script, run.ports) == (node, None, "", (5173,))
+
+
+def admin_dev_run(system: FakeSystem) -> tuple[int, int, list[int]]:
+    """`npm run dev` started as administrator, nothing of it readable; returns (terminal, root, tree)."""
+    term = system.terminal()
+    npm = system.spawn("node.exe", parent=term, accessible=False)
+    shell = system.spawn("cmd.exe", parent=npm, accessible=False)
+    vite = system.spawn("node.exe", parent=shell, ports=(5173,), accessible=False)
+    esbuild = system.spawn("esbuild.exe", parent=vite, accessible=False)
+    return term, vite, [vite, esbuild]
+
+
+def test_stop_of_an_inaccessible_run_ends_its_tree_with_administrator_rights(system: FakeSystem) -> None:
+    term, vite, tree = admin_dev_run(system)
+
+    result = make_service(system).stop_by_port(5173)
+
+    assert result.outcome is StopOutcome.PORTS_FREE
+    assert result.run is not None and result.run.root_pid == vite
+    assert not any(system.is_alive(pid) for pid in tree)
+    assert system.is_alive(term)
+    assert system.elevation_prompts == 1
+
+
+def test_refused_administrator_rights_are_reported_and_leave_the_run_running(system: FakeSystem) -> None:
+    _, vite, tree = admin_dev_run(system)
+    system.refuse_elevation()
+    service = make_service(system)
+
+    result = service.stop_by_port(5173)
+
+    assert result.outcome is StopOutcome.ELEVATION_REFUSED
+    assert result.run is not None and result.run.root_pid == vite
+    assert all(system.is_alive(pid) for pid in tree)
+    assert [run.root_pid for run in service.list_runs()] == [vite]
+
+
+def test_admin_npm_script_with_a_readable_command_line_is_a_run_without_project(system: FakeSystem) -> None:
+    # Windows may let a non-administrator read an elevated process's command line but not its working folder.
+    system.add_project(r"C:\dev\shop")
+    npm = system.spawn(
+        "node.exe",
+        parent=system.terminal(),
+        cmdline=("node.exe", "npm-cli.js", "run", "dev"),
+        accessible=False,
+    )
+    vite = system.spawn("node.exe", parent=npm, cmdline=("node.exe", "vite.js"), ports=(5173,), accessible=False)
+    service = make_service(system)
+
+    [run] = service.list_runs()
+    result = service.stop_by_port(5173)
+
+    assert (run.root_pid, run.project, run.script, run.ports) == (npm, None, "dev", (5173,))
+    assert result.outcome is StopOutcome.PORTS_FREE
+    assert not system.is_alive(npm) and not system.is_alive(vite)
+    assert system.elevation_prompts == 1
+
+
+def test_inaccessible_node_with_a_readable_non_npm_command_line_is_not_a_run(system: FakeSystem) -> None:
+    system.spawn("node.exe", parent=system.terminal(), cmdline=("node.exe", "server.js"), ports=(3000,), accessible=False)
+
+    assert make_service(system).list_runs() == []
+
+
+def test_stop_of_an_ordinary_run_asks_for_no_administrator_rights(system: FakeSystem) -> None:
+    nested_dev_run(system)
+
+    assert make_service(system).stop_by_port(5173).outcome is StopOutcome.PORTS_FREE
+    assert system.elevation_prompts == 0
