@@ -1,0 +1,23 @@
+[project]
+name = "process-panel"
+version = "0.1.0"
+description = "Панель: показывает текущие Запуски npm-скриптов и останавливает их"
+requires-python = ">=3.13"
+dependencies = [
+    "psutil>=7.0",
+]
+
+[project.scripts]
+panel = "process_panel.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.14,<0.12"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

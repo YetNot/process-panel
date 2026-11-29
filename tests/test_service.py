@@ -1,0 +1,265 @@
+"""The Panel service, tested through its interface on a fake system adapter."""
+
+import pytest
+
+from fake_system import FakeSystem
+from process_panel.service import PanelService, StopOutcome
+
+
+@pytest.fixture
+def system() -> FakeSystem:
+    return FakeSystem()
+
+
+def make_service(system: FakeSystem) -> PanelService:
+    return PanelService(system, stop_timeout=0)
+
+
+def test_one_npm_script_with_one_port_is_one_run(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\shop")
+    term = system.terminal()
+    npm = system.npm("run", "dev", cwd=r"C:\dev\shop", parent=term)
+    system.node(r"C:\dev\shop\node_modules\vite\bin\vite.js", parent=npm, ports=(5173,))
+
+    [run] = make_service(system).list_runs()
+
+    assert run.project_name == "shop"
+    assert run.project_path == r"C:\dev\shop"
+    assert run.script == "dev"
+    assert run.ports == (5173,)
+    assert run.root_pid == npm
+
+
+def test_nested_npm_scripts_form_one_run_with_ports_of_all_descendants(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\shop")
+    term = system.terminal()
+    npm = system.npm("run", "dev", cwd=r"C:\dev\shop", parent=term)
+    shell = system.spawn("cmd.exe", parent=npm, cmdline=("cmd.exe", "/d", "/s", "/c", "concurrently ..."))
+    concurrently = system.node(r"C:\dev\shop\node_modules\concurrently\dist\bin\concurrently.js", parent=shell)
+    web = system.npm("run", "web", cwd=r"C:\dev\shop", parent=concurrently)
+    system.node("vite.js", parent=system.spawn("cmd.exe", parent=web), ports=(5173,))
+    api = system.npm("run", "api", cwd=r"C:\dev\shop", parent=concurrently)
+    system.node("server.js", parent=system.spawn("cmd.exe", parent=api), ports=(3000, 3001))
+
+    [run] = make_service(system).list_runs()
+
+    assert run.root_pid == npm
+    assert run.script == "dev"
+    assert run.ports == (3000, 3001, 5173)
+
+
+def test_two_runs_of_one_project_are_two_runs(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\shop")
+    first = system.npm("run", "dev", cwd=r"C:\dev\shop", parent=system.terminal())
+    system.node("vite.js", parent=first, ports=(5173,))
+    second = system.npm("run", "preview", cwd=r"C:\dev\shop", parent=system.terminal())
+    system.node("vite.js", "preview", parent=second, ports=(4173,))
+
+    runs = make_service(system).list_runs()
+
+    assert {(r.root_pid, r.project_name, r.script, r.ports) for r in runs} == {
+        (first, "shop", "dev", (5173,)),
+        (second, "shop", "preview", (4173,)),
+    }
+
+
+def test_run_started_from_a_subfolder_belongs_to_the_project_with_package_json(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\shop")
+    system.npm("run", "dev", cwd=r"C:\dev\shop\src\components", parent=system.terminal())
+
+    [run] = make_service(system).list_runs()
+
+    assert run.project_name == "shop"
+    assert run.project_path == r"C:\dev\shop"
+
+
+def test_run_without_a_port_is_listed_with_no_ports(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\lib")
+    npm = system.npm("run", "watch", cwd=r"C:\dev\lib", parent=system.terminal())
+    system.node(r"C:\dev\lib\node_modules\typescript\bin\tsc", "--watch", parent=npm)
+
+    [run] = make_service(system).list_runs()
+
+    assert run.script == "watch"
+    assert run.ports == ()
+
+
+@pytest.mark.parametrize(
+    ("node", "npm_cli"),
+    [
+        pytest.param(
+            r"C:\Users\dev\AppData\Local\Volta\tools\image\node\24.12.0\node.exe",
+            r"C:\Users\dev\AppData\Local\Volta\tools\image\npm\11.6.2\bin\npm-cli.js",
+            id="volta",
+        ),
+        pytest.param(
+            r"C:\Users\dev\AppData\Local\fnm_multishells\1234_5678\node.exe",
+            r"C:\Users\dev\AppData\Local\fnm_multishells\1234_5678\node_modules\npm\bin\npm-cli.js",
+            id="fnm",
+        ),
+    ],
+)
+def test_npm_started_through_a_node_manager_shim_is_found(system: FakeSystem, node: str, npm_cli: str) -> None:
+    system.add_project(r"C:\dev\shop")
+    shim = system.spawn("npm.exe", parent=system.terminal(), cmdline=("npm.exe", "run", "dev"))
+    npm = system.npm("run", "dev", cwd=r"C:\dev\shop", parent=shim, node=node, npm_cli=npm_cli)
+    system.node("vite.js", parent=npm, ports=(5173,))
+
+    [run] = make_service(system).list_runs()
+
+    assert (run.root_pid, run.project_name, run.script, run.ports) == (npm, "shop", "dev", (5173,))
+
+
+@pytest.mark.parametrize(
+    ("args", "script"),
+    [
+        (("start",), "start"),
+        (("test",), "test"),
+        (("run-script", "build:watch"), "build:watch"),
+        (("run", "dev", "--", "--port", "3000"), "dev"),
+        (("--silent", "run", "dev"), "dev"),
+    ],
+)
+def test_script_is_read_from_run_run_script_and_shorthands(
+    system: FakeSystem, args: tuple[str, ...], script: str
+) -> None:
+    system.add_project(r"C:\dev\app")
+    system.npm(*args, cwd=r"C:\dev\app", parent=system.terminal())
+
+    [run] = make_service(system).list_runs()
+
+    assert run.script == script
+
+
+def test_uptime_counts_from_the_start_of_the_root(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\shop")
+    npm = system.spawn(
+        "node.exe",
+        parent=system.terminal(),
+        cmdline=("node.exe", "npm-cli.js", "run", "dev"),
+        cwd=r"C:\dev\shop",
+        started_at=1_700_000_500.0,
+    )
+    system.spawn("node.exe", parent=npm, cmdline=("node.exe", "vite.js"), started_at=1_700_000_501.0)
+
+    [run] = make_service(system).list_runs()
+
+    assert run.started_at == 1_700_000_500.0
+
+
+def test_orphan_older_than_its_reused_parent_pid_is_not_part_of_the_run(system: FakeSystem) -> None:
+    # The orphan's parent died long ago; Windows then gave its PID to a new npm process.
+    system.add_project(r"C:\dev\shop")
+    system.spawn("postgres.exe", parent=4242, ports=(5432,), started_at=1_600_000_000.0)
+    system.spawn(
+        "node.exe",
+        pid=4242,
+        parent=system.terminal(),
+        cmdline=("node.exe", "npm-cli.js", "run", "dev"),
+        cwd=r"C:\dev\shop",
+    )
+
+    [run] = make_service(system).list_runs()
+
+    assert run.ports == ()
+
+
+def nested_dev_run(system: FakeSystem) -> tuple[int, int, list[int]]:
+    """`npm run dev` in shop that runs two nested npm scripts; returns (terminal, root, tree)."""
+    system.add_project(r"C:\dev\shop")
+    term = system.terminal()
+    npm = system.npm("run", "dev", cwd=r"C:\dev\shop", parent=term)
+    concurrently = system.node("concurrently.js", parent=system.spawn("cmd.exe", parent=npm))
+    web = system.npm("run", "web", cwd=r"C:\dev\shop", parent=concurrently)
+    vite = system.node("vite.js", parent=web, ports=(5173,))
+    api = system.npm("run", "api", cwd=r"C:\dev\shop", parent=concurrently)
+    server = system.node("server.js", parent=api, ports=(3000,))
+    return term, npm, [npm, concurrently, web, vite, api, server]
+
+
+def test_stop_by_port_ends_the_whole_run_tree_and_reports_ports_free(system: FakeSystem) -> None:
+    term, npm, tree = nested_dev_run(system)
+
+    result = make_service(system).stop_by_port(3000)
+
+    assert result.outcome is StopOutcome.PORTS_FREE
+    assert result.run is not None and result.run.root_pid == npm
+    assert result.run.ports == (3000, 5173)
+    assert not any(system.is_alive(pid) for pid in tree)
+    assert system.is_alive(term)
+
+
+def test_stop_on_a_port_without_a_run_reports_no_run_and_stops_nothing(system: FakeSystem) -> None:
+    _, _, tree = nested_dev_run(system)
+    postgres = system.spawn("postgres.exe", ports=(5432,))
+
+    service = make_service(system)
+
+    assert service.stop_by_port(5432).outcome is StopOutcome.NO_RUN
+    assert service.stop_by_port(8080).outcome is StopOutcome.NO_RUN
+    assert system.is_alive(postgres)
+    assert all(system.is_alive(pid) for pid in tree)
+
+
+def test_ports_still_held_after_the_stop_are_reported_busy(system: FakeSystem) -> None:
+    _, npm, tree = nested_dev_run(system)
+    server = tree[-1]
+    system.make_unkillable(server)
+
+    result = make_service(system).stop_by_port(5173)
+
+    assert result.outcome is StopOutcome.PORTS_BUSY
+    assert result.busy_ports == (3000,)
+    assert result.run is not None and result.run.root_pid == npm
+
+
+def test_stop_waits_for_ports_that_take_a_moment_to_free(system: FakeSystem) -> None:
+    _, _, tree = nested_dev_run(system)
+    system.make_slow_to_exit(tree[-1], snapshots=3)
+    service = PanelService(system, stop_timeout=2, poll_interval=0.01)
+
+    result = service.stop_by_port(3000)
+
+    assert result.outcome is StopOutcome.PORTS_FREE
+
+
+def test_stop_by_root_pid_ends_a_run_without_ports(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\lib")
+    term = system.terminal()
+    npm = system.npm("run", "watch", cwd=r"C:\dev\lib", parent=term)
+    tsc = system.node("tsc", "--watch", parent=npm)
+
+    result = make_service(system).stop_by_pid(npm)
+
+    assert result.outcome is StopOutcome.PORTS_FREE
+    assert result.run is not None and result.run.script == "watch"
+    assert not system.is_alive(npm) and not system.is_alive(tsc)
+    assert system.is_alive(term)
+
+
+def test_stop_by_a_pid_that_is_not_a_run_root_reports_no_run_and_stops_nothing(system: FakeSystem) -> None:
+    term, _, tree = nested_dev_run(system)
+    service = make_service(system)
+
+    assert service.stop_by_pid(tree[-1]).outcome is StopOutcome.NO_RUN
+    assert service.stop_by_pid(term).outcome is StopOutcome.NO_RUN
+    assert service.stop_by_pid(99999).outcome is StopOutcome.NO_RUN
+    assert all(system.is_alive(pid) for pid in [term, *tree])
+
+
+def test_run_that_ended_on_its_own_leaves_the_list(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\shop")
+    npm = system.npm("run", "dev", cwd=r"C:\dev\shop", parent=system.terminal())
+    service = make_service(system)
+    assert len(service.list_runs()) == 1
+
+    system.exit(npm)
+
+    assert service.list_runs() == []
+
+
+def test_node_processes_not_started_by_npm_are_not_runs(system: FakeSystem) -> None:
+    system.node(r"C:\Users\dev\.vscode\extensions\tsserver.js", parent=system.spawn("Code.exe"), ports=(9229,))
+    system.spawn("python.exe", parent=system.terminal(), cmdline=("python.exe", "-m", "process_panel"))
+
+    assert make_service(system).list_runs() == []

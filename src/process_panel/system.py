@@ -1,0 +1,37 @@
+"""The narrow interface through which the Panel service sees Windows."""
+
+from dataclasses import dataclass
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class ProcessInfo:
+    """One process in a snapshot.
+
+    `cmdline` and `cwd` may be empty when the adapter did not read them
+    (it reads them for `node.exe` only) or could not (no access).
+    """
+
+    pid: int
+    ppid: int | None
+    name: str
+    cmdline: tuple[str, ...]
+    cwd: str | None
+    started_at: float
+    """Process start time, seconds since the epoch."""
+    ports: frozenset[int]
+    """TCP ports the process listens on."""
+
+
+class System(Protocol):
+    def snapshot(self) -> list[ProcessInfo]:
+        """Every `node.exe`, every process listening on a TCP port, and their ancestors."""
+        ...
+
+    def is_project_folder(self, folder: str) -> bool:
+        """Whether `folder` holds a `package.json`."""
+        ...
+
+    def kill_tree(self, root_pid: int) -> None:
+        """End the process `root_pid` and all its descendants. Never raises for a process that is gone."""
+        ...
