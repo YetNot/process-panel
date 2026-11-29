@@ -4,7 +4,7 @@ Case terms come from `GLOSSARY.md`; decisions that are costly to revisit live in
 
 ## Running the Panel
 
-This is the target interface: the code is not written yet, so build it exactly like this. All text the user sees (CLI output, page labels, errors) is in Russian.
+Keep this interface exactly. All text the user sees (CLI output, page labels, errors) is in Russian.
 
 Install once, from the repo root:
 
@@ -18,8 +18,12 @@ Terminal:
 - `panel stop <port>` performs a **Stop** on the **Run** that holds that port.
 - `panel stop --pid <pid>` performs a **Stop** on a **Run** with no port.
 
-Web page:
+Web page (not built yet, issue #3):
 
 - `panel web` serves the page at **http://127.0.0.1:4747** and opens the browser. If port 4747 is taken, the command says so and exits.
 - The page listens on `127.0.0.1` only, with no password. It refreshes itself every ~3 seconds and has a «Обновить» button.
 - Ctrl+C in the terminal running `panel web` closes the page.
+
+## Checks
+
+From `cases/process-panel/`, run `uv run mypy` and `uv run pytest`. The one integration test starts a real `npm run dev`, so it needs Node and npm; without them it is skipped.

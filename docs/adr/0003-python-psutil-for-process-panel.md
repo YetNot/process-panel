@@ -17,5 +17,5 @@ Python + `psutil` and Node + `koffi` were compared on the same test **Runs**: tw
 
 ## Consequences
 
-- With `psutil` on Windows, asking for `ppid` of every process at once costs about a second. Iterate processes by name only and fetch parents and details for `node.exe` alone; then `panel` takes ~50 ms.
+- With `psutil` on Windows, each `ppid()` call snapshots every process (~4 ms), so asking for the `ppid` of every process costs about a second. Iterate processes by name only and fetch parents for `node.exe`, for processes listening on a TCP port, and for their ancestors; fetch command line and working directory for `node.exe` alone. Including the listeners lets a **Run port** held by a child that is not `node` (such as `uvicorn` under `concurrently`) count, and lets the check after a **Stop** see every listener. A cold snapshot then takes ~90 ms.
 - `panel` needs Python and uv installed. There is no single `.exe`.

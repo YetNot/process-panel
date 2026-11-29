@@ -313,3 +313,26 @@ def test_run_whose_root_start_time_is_unreadable_has_no_start_time(system: FakeS
     [run] = make_service(system).list_runs()
 
     assert (run.started_at, run.ports) == (None, (5173,))
+
+
+@pytest.mark.parametrize(
+    "args",
+    [("install",), ("install", "test"), ("ci",), ("exec", "vite"), ("run",), ()],
+    ids=["install", "install-a-package-named-test", "ci", "exec", "run-without-script", "bare-npm"],
+)
+def test_npm_commands_that_run_no_script_are_not_runs(system: FakeSystem, args: tuple[str, ...]) -> None:
+    system.add_project(r"C:\dev\app")
+    system.npm(*args, cwd=r"C:\dev\app", parent=system.terminal(), ports=(9000,))
+
+    assert make_service(system).list_runs() == []
+
+
+def test_npm_script_started_under_a_non_script_npm_command_is_the_run_root(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\app")
+    exec_ = system.npm("exec", "concurrently", cwd=r"C:\dev\app", parent=system.terminal())
+    dev = system.npm("run", "dev", cwd=r"C:\dev\app", parent=exec_)
+    system.node("vite.js", parent=dev, ports=(5173,))
+
+    [run] = make_service(system).list_runs()
+
+    assert (run.root_pid, run.script, run.ports) == (dev, "dev", (5173,))

@@ -13,7 +13,7 @@ A folder with a `package.json` from which npm scripts are run. It exists whether
 _Avoid_: app, service, repository
 
 **Run** (Запуск):
-A live process tree rooted at the outermost npm-script process (`npm run <script>` or a shorthand such as `npm start`) in a **Project** folder. Nested npm scripts belong to the same **Run**; the terminal the command was typed in does not. One **Project** can have several **Runs** at once.
+A live process tree rooted at the outermost npm-script process (`npm run <script>` or a shorthand such as `npm start`) in a **Project** folder. Nested npm scripts belong to the same **Run**; the terminal the command was typed in does not. An npm command that runs no script (`npm install`, `npm exec`) is not a **Run**, though a script it starts is. One **Project** can have several **Runs** at once.
 _Avoid_: process, server, site, instance, session
 
 **Run status** (Статус запуска):

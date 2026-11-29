@@ -52,7 +52,7 @@ def show_runs(service: PanelService) -> int:
     rows = [
         (
             run.project.name if run.project else "—",
-            run.script or "—",
+            run.script,
             _format_ports(run.ports),
             _format_uptime(now - run.started_at) if run.started_at is not None else "—",
             str(run.root_pid),
@@ -95,7 +95,7 @@ def _parse_number(text: str, what: str, upper: int | None = None) -> int | None:
 
 
 def _describe(run: Run) -> str:
-    details = ", ".join(part for part in (run.script, f"PID {run.root_pid}") if part)
+    details = f"{run.script}, PID {run.root_pid}"
     return f"{run.project.name} ({details})" if run.project else details
 
 

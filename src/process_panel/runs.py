@@ -1,6 +1,6 @@
 """Domain core: builds Runs from a process snapshot. No system calls."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 
@@ -24,7 +24,7 @@ class Project:
 class Run:
     root_pid: int
     project: Project | None
-    script: str | None
+    script: str
     ports: tuple[int, ...]
     started_at: float | None
     """Start time of the root process, seconds since the epoch; None when it could not be read."""
@@ -33,12 +33,18 @@ class Run:
 
 
 def find_runs(snapshot: Iterable[ProcessInfo], is_project_folder: Callable[[str], bool]) -> list[Run]:
+    """A Run is rooted at each npm-script process that has no npm-script ancestor.
+
+    An npm process that runs no script (`npm install`, `npm exec`) is not a Run,
+    but a script it starts can be.
+    """
     procs = {p.pid: p for p in snapshot}
+    scripts = {pid: script for pid, p in procs.items() if _is_npm(p) and (script := _script(p.cmdline)) is not None}
     children = _children(procs)
     return [
-        _build_run(proc, children, is_project_folder)
-        for proc in procs.values()
-        if _is_npm(proc) and not _has_npm_ancestor(proc, procs)
+        _build_run(procs[pid], script, children, is_project_folder)
+        for pid, script in scripts.items()
+        if not _has_ancestor_in(procs[pid], scripts.keys(), procs)
     ]
 
 
@@ -66,11 +72,11 @@ def _parent(proc: ProcessInfo, procs: dict[int, ProcessInfo]) -> ProcessInfo | N
     return parent
 
 
-def _has_npm_ancestor(proc: ProcessInfo, procs: dict[int, ProcessInfo]) -> bool:
+def _has_ancestor_in(proc: ProcessInfo, pids: Collection[int], procs: dict[int, ProcessInfo]) -> bool:
     seen = {proc.pid}
     parent = _parent(proc, procs)
     while parent is not None and parent.pid not in seen:
-        if _is_npm(parent):
+        if parent.pid in pids:
             return True
         seen.add(parent.pid)
         parent = _parent(parent, procs)
@@ -99,13 +105,16 @@ def _tree(root: ProcessInfo, children: dict[int, list[ProcessInfo]]) -> list[Pro
 
 
 def _build_run(
-    root: ProcessInfo, children: dict[int, list[ProcessInfo]], is_project_folder: Callable[[str], bool]
+    root: ProcessInfo,
+    script: str,
+    children: dict[int, list[ProcessInfo]],
+    is_project_folder: Callable[[str], bool],
 ) -> Run:
     tree = _tree(root, children)
     return Run(
         root_pid=root.pid,
         project=_find_project(root.cwd, is_project_folder),
-        script=_script(root.cmdline),
+        script=script,
         ports=tuple(sorted({port for p in tree for port in p.ports})),
         started_at=root.started_at,
         processes=frozenset((p.pid, p.started_at) for p in tree),
@@ -124,20 +133,23 @@ def _find_project(cwd: str | None, is_project_folder: Callable[[str], bool]) -> 
 
 
 def _script(cmdline: tuple[str, ...]) -> str | None:
-    """The argument after `run` / `run-script`; for a shorthand such as `npm start`, the command itself."""
+    """The script an npm process runs, or None when its command runs no script (`npm install`).
+
+    The script is the argument after `run` / `run-script`; for a shorthand such
+    as `npm start`, the script that shorthand runs.
+    """
     npm_args = cmdline[[_is_npm_cli(arg) for arg in cmdline].index(True) + 1 :]
     if "--" in npm_args:
         npm_args = npm_args[: npm_args.index("--")]
     words = _words(npm_args)
-    # A flag with a value this module does not know leaves the value among the words,
-    # so look for the command instead of taking the first word.
+    if words and words[0] in SHORTHAND_SCRIPTS:
+        return SHORTHAND_SCRIPTS[words[0]]
+    # A flag with a value this module does not know leaves the value among the words
+    # before `run`, so look for `run` instead of taking the first word.
     for i, word in enumerate(words):
         if word in ("run", "run-script"):
             return words[i + 1] if i + 1 < len(words) else None
-    for word in words:
-        if word in SHORTHAND_SCRIPTS:
-            return SHORTHAND_SCRIPTS[word]
-    return words[0] if words else None
+    return None
 
 
 def _words(npm_args: tuple[str, ...]) -> list[str]:
