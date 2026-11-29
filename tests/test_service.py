@@ -3,6 +3,7 @@
 import pytest
 
 from fake_system import FakeSystem
+from process_panel.runs import Project
 from process_panel.service import PanelService, StopOutcome
 
 
@@ -23,8 +24,7 @@ def test_one_npm_script_with_one_port_is_one_run(system: FakeSystem) -> None:
 
     [run] = make_service(system).list_runs()
 
-    assert run.project_name == "shop"
-    assert run.project_path == r"C:\dev\shop"
+    assert run.project == Project(name="shop", path=r"C:\dev\shop")
     assert run.script == "dev"
     assert run.ports == (5173,)
     assert run.root_pid == npm
@@ -57,9 +57,10 @@ def test_two_runs_of_one_project_are_two_runs(system: FakeSystem) -> None:
 
     runs = make_service(system).list_runs()
 
-    assert {(r.root_pid, r.project_name, r.script, r.ports) for r in runs} == {
-        (first, "shop", "dev", (5173,)),
-        (second, "shop", "preview", (4173,)),
+    shop = Project(name="shop", path=r"C:\dev\shop")
+    assert {(r.root_pid, r.project, r.script, r.ports) for r in runs} == {
+        (first, shop, "dev", (5173,)),
+        (second, shop, "preview", (4173,)),
     }
 
 
@@ -69,8 +70,7 @@ def test_run_started_from_a_subfolder_belongs_to_the_project_with_package_json(s
 
     [run] = make_service(system).list_runs()
 
-    assert run.project_name == "shop"
-    assert run.project_path == r"C:\dev\shop"
+    assert run.project == Project(name="shop", path=r"C:\dev\shop")
 
 
 def test_run_without_a_port_is_listed_with_no_ports(system: FakeSystem) -> None:
@@ -107,7 +107,8 @@ def test_npm_started_through_a_node_manager_shim_is_found(system: FakeSystem, no
 
     [run] = make_service(system).list_runs()
 
-    assert (run.root_pid, run.project_name, run.script, run.ports) == (npm, "shop", "dev", (5173,))
+    shop = Project(name="shop", path=r"C:\dev\shop")
+    assert (run.root_pid, run.project, run.script, run.ports) == (npm, shop, "dev", (5173,))
 
 
 @pytest.mark.parametrize(
@@ -118,6 +119,9 @@ def test_npm_started_through_a_node_manager_shim_is_found(system: FakeSystem, no
         (("run-script", "build:watch"), "build:watch"),
         (("run", "dev", "--", "--port", "3000"), "dev"),
         (("--silent", "run", "dev"), "dev"),
+        (("--prefix", "web", "run", "dev"), "dev"),
+        (("-w", "packages/web", "run-script", "dev"), "dev"),
+        (("--prefix", "web", "start"), "start"),
     ],
 )
 def test_script_is_read_from_run_run_script_and_shorthands(
@@ -131,7 +135,7 @@ def test_script_is_read_from_run_run_script_and_shorthands(
     assert run.script == script
 
 
-def test_uptime_counts_from_the_start_of_the_root(system: FakeSystem) -> None:
+def test_run_start_time_is_the_start_time_of_the_root(system: FakeSystem) -> None:
     system.add_project(r"C:\dev\shop")
     npm = system.spawn(
         "node.exe",
@@ -263,3 +267,40 @@ def test_node_processes_not_started_by_npm_are_not_runs(system: FakeSystem) -> N
     system.spawn("python.exe", parent=system.terminal(), cmdline=("python.exe", "-m", "process_panel"))
 
     assert make_service(system).list_runs() == []
+
+
+def test_stop_of_a_run_without_ports_whose_processes_survive_is_not_reported_as_done(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\lib")
+    npm = system.npm("run", "watch", cwd=r"C:\dev\lib", parent=system.terminal())
+    tsc = system.node("tsc", "--watch", parent=npm)
+    system.make_unkillable(tsc)
+
+    result = make_service(system).stop_by_pid(npm)
+
+    assert result.outcome is StopOutcome.STILL_RUNNING
+
+
+def test_process_with_an_unreadable_start_time_still_belongs_to_its_run(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\shop")
+    npm = system.npm("run", "dev", cwd=r"C:\dev\shop", parent=system.terminal())
+    system.node("vite.js", parent=npm, ports=(5173,), started_at=None)
+
+    [run] = make_service(system).list_runs()
+
+    assert run.ports == (5173,)
+
+
+def test_run_whose_root_start_time_is_unreadable_has_no_start_time(system: FakeSystem) -> None:
+    system.add_project(r"C:\dev\shop")
+    npm = system.spawn(
+        "node.exe",
+        parent=system.terminal(),
+        cmdline=("node.exe", "npm-cli.js", "run", "dev"),
+        cwd=r"C:\dev\shop",
+        started_at=None,
+    )
+    system.node("vite.js", parent=npm, ports=(5173,))
+
+    [run] = make_service(system).list_runs()
+
+    assert (run.started_at, run.ports) == (None, (5173,))

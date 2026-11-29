@@ -1,7 +1,7 @@
 [project]
 name = "process-panel"
 version = "0.1.0"
-description = "Панель: показывает текущие Запуски npm-скриптов и останавливает их"
+description = "The Panel: shows current npm-script Runs and stops them"
 requires-python = ">=3.13"
 dependencies = [
     "psutil>=7.0",

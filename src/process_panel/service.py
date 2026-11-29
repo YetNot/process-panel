@@ -1,6 +1,7 @@
 """The Panel service: the one entry point for the terminal and the web page."""
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
 
@@ -10,7 +11,10 @@ from process_panel.system import System
 
 class StopOutcome(Enum):
     PORTS_FREE = auto()
+    """The Run's processes are gone and its Run ports are free."""
     PORTS_BUSY = auto()
+    STILL_RUNNING = auto()
+    """The Run ports are free, but processes of the Run did not end."""
     NO_RUN = auto()
 
 
@@ -32,26 +36,31 @@ class PanelService:
         return find_runs(self._system.snapshot(), self._system.is_project_folder)
 
     def stop_by_port(self, port: int) -> StopResult:
-        return self._stop(next((r for r in self.list_runs() if port in r.ports), None))
+        return self._stop(lambda run: port in run.ports)
 
     def stop_by_pid(self, root_pid: int) -> StopResult:
-        return self._stop(next((r for r in self.list_runs() if r.root_pid == root_pid), None))
+        return self._stop(lambda run: run.root_pid == root_pid)
 
-    def _stop(self, run: Run | None) -> StopResult:
+    def _stop(self, matches: Callable[[Run], bool]) -> StopResult:
+        run = next((r for r in self.list_runs() if matches(r)), None)
         if run is None:
             return StopResult(StopOutcome.NO_RUN)
-        self._system.kill_tree(run.root_pid)
-        busy = self._wait_for_free_ports(run.ports)
-        if busy:
-            return StopResult(StopOutcome.PORTS_BUSY, run, busy)
-        return StopResult(StopOutcome.PORTS_FREE, run)
+        self._system.end_tree(run.root_pid)
+        return self._wait_until_ended(run)
 
-    def _wait_for_free_ports(self, ports: tuple[int, ...]) -> tuple[int, ...]:
-        """Wait up to `stop_timeout` for `ports` to be free; return those still busy."""
+    def _wait_until_ended(self, run: Run) -> StopResult:
+        """Wait up to `stop_timeout` for the Run's processes to end and its ports to be free."""
         deadline = time.monotonic() + self._stop_timeout
         while True:
-            listening = {port for proc in self._system.snapshot() for port in proc.ports}
-            busy = tuple(port for port in ports if port in listening)
-            if not busy or time.monotonic() >= deadline:
-                return busy
+            snapshot = self._system.snapshot()
+            listening = {port for proc in snapshot for port in proc.ports}
+            busy = tuple(port for port in run.ports if port in listening)
+            alive = any((proc.pid, proc.started_at) in run.processes for proc in snapshot)
+            if (not busy and not alive) or time.monotonic() >= deadline:
+                break
             time.sleep(self._poll_interval)
+        if busy:
+            return StopResult(StopOutcome.PORTS_BUSY, run, busy)
+        if alive:
+            return StopResult(StopOutcome.STILL_RUNNING, run)
+        return StopResult(StopOutcome.PORTS_FREE, run)

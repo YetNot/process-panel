@@ -17,8 +17,8 @@ class ProcessInfo:
     name: str
     cmdline: tuple[str, ...]
     cwd: str | None
-    started_at: float
-    """Process start time, seconds since the epoch."""
+    started_at: float | None
+    """Process start time, seconds since the epoch; None when it could not be read."""
     ports: frozenset[int]
     """TCP ports the process listens on."""
 
@@ -32,6 +32,6 @@ class System(Protocol):
         """Whether `folder` holds a `package.json`."""
         ...
 
-    def kill_tree(self, root_pid: int) -> None:
+    def end_tree(self, root_pid: int) -> None:
         """End the process `root_pid` and all its descendants. Never raises for a process that is gone."""
         ...

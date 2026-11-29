@@ -22,29 +22,28 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     args = sys.argv[1:] if argv is None else argv
+    service = PanelService(PsutilSystem())
     match args:
         case []:
-            return show_runs(PanelService(PsutilSystem()))
+            return show_runs(service)
         case ["-h" | "--help" | "help"]:
             print(USAGE)
             return EXIT_OK
-        case ["stop", "--pid", pid]:
-            number = _parse_number(pid, "PID")
-            if number is None:
+        case ["stop", "--pid", text]:
+            if (pid := _parse_number(text, "PID")) is None:
                 return EXIT_USAGE
-            return report_stop(PanelService(PsutilSystem()).stop_by_pid(number), f"Нет запуска с PID {number}.")
-        case ["stop", port]:
-            number = _parse_number(port, "Порт", upper=65535)
-            if number is None:
+            return report_stop(service.stop_by_pid(pid), f"Нет запуска с PID {pid}.")
+        case ["stop", text]:
+            if (port := _parse_number(text, "Порт", upper=65535)) is None:
                 return EXIT_USAGE
-            return report_stop(PanelService(PsutilSystem()).stop_by_port(number), f"На порту {number} нет запуска.")
+            return report_stop(service.stop_by_port(port), f"На порту {port} нет запуска.")
         case _:
             print(f"Непонятная команда: panel {' '.join(args)}\n\n{USAGE}", file=sys.stderr)
             return EXIT_USAGE
 
 
 def show_runs(service: PanelService) -> int:
-    runs = sorted(service.list_runs(), key=lambda r: r.started_at)
+    runs = sorted(service.list_runs(), key=lambda r: r.started_at or 0.0)
     if not runs:
         print("Запусков нет: ни один npm-скрипт сейчас не работает.")
         return EXIT_OK
@@ -52,12 +51,12 @@ def show_runs(service: PanelService) -> int:
     header = ("Проект", "Скрипт", "Порты", "Время жизни", "PID", "Путь")
     rows = [
         (
-            run.project_name or "—",
+            run.project.name if run.project else "—",
             run.script or "—",
-            _ports(run.ports),
-            _uptime(now - run.started_at),
+            _format_ports(run.ports),
+            _format_uptime(now - run.started_at) if run.started_at is not None else "—",
             str(run.root_pid),
-            run.project_path or "—",
+            run.project.path if run.project else "—",
         )
         for run in runs
     ]
@@ -70,14 +69,17 @@ def show_runs(service: PanelService) -> int:
 def report_stop(result: StopResult, no_run_message: str) -> int:
     match result.outcome, result.run:
         case StopOutcome.PORTS_FREE, Run() as run:
-            freed = f" Порты свободны: {_ports(run.ports)}." if run.ports else ""
+            freed = f" Порты свободны: {_format_ports(run.ports)}." if run.ports else ""
             print(f"Запуск остановлен: {_describe(run)}.{freed}")
             return EXIT_OK
         case StopOutcome.PORTS_BUSY, Run() as run:
             print(
-                f"Запуск {_describe(run)} остановлен, но порты всё ещё заняты: {_ports(result.busy_ports)}.",
+                f"Запуск {_describe(run)} остановлен, но порты всё ещё заняты: {_format_ports(result.busy_ports)}.",
                 file=sys.stderr,
             )
+            return EXIT_FAILED
+        case StopOutcome.STILL_RUNNING, Run() as run:
+            print(f"Запуск {_describe(run)} не остановлен: его процессы не завершились.", file=sys.stderr)
             return EXIT_FAILED
         case _:
             print(no_run_message, file=sys.stderr)
@@ -94,14 +96,14 @@ def _parse_number(text: str, what: str, upper: int | None = None) -> int | None:
 
 def _describe(run: Run) -> str:
     details = ", ".join(part for part in (run.script, f"PID {run.root_pid}") if part)
-    return f"{run.project_name} ({details})" if run.project_name else details
+    return f"{run.project.name} ({details})" if run.project else details
 
 
-def _ports(ports: tuple[int, ...]) -> str:
+def _format_ports(ports: tuple[int, ...]) -> str:
     return ", ".join(map(str, ports)) if ports else "без порта"
 
 
-def _uptime(seconds: float) -> str:
+def _format_uptime(seconds: float) -> str:
     minutes, secs = divmod(max(int(seconds), 0), 60)
     hours, minutes = divmod(minutes, 60)
     days, hours = divmod(hours, 24)

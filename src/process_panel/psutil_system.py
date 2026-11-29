@@ -24,7 +24,7 @@ class PsutilSystem:
             pid = wanted.pop()
             if pid in result or pid not in procs:
                 continue
-            info = _read(procs[pid], ports.get(pid, frozenset()))
+            info = _read_process(procs[pid], ports.get(pid, frozenset()))
             if info is None:
                 continue
             result[pid] = info
@@ -35,7 +35,7 @@ class PsutilSystem:
     def is_project_folder(self, folder: str) -> bool:
         return os.path.isfile(os.path.join(folder, "package.json"))
 
-    def kill_tree(self, root_pid: int) -> None:
+    def end_tree(self, root_pid: int) -> None:
         try:
             root = psutil.Process(root_pid)
             tree = [root, *root.children(recursive=True)]
@@ -47,7 +47,7 @@ class PsutilSystem:
             except psutil.NoSuchProcess:
                 pass
             except psutil.AccessDenied:
-                pass  # the service's port check reports whatever is left
+                pass  # the service's check after the Stop reports whatever is left
         psutil.wait_procs(tree, timeout=3)
 
 
@@ -63,11 +63,11 @@ def _is_node(proc: psutil.Process) -> bool:
     return (proc.info["name"] or "").lower() == "node.exe"
 
 
-def _read(proc: psutil.Process, ports: frozenset[int]) -> ProcessInfo | None:
+def _read_process(proc: psutil.Process, ports: frozenset[int]) -> ProcessInfo | None:
     """Read one process; command line and working directory for `node.exe` only."""
     try:
         ppid = proc.ppid()
-        started_at = _ignore_access_denied(proc.create_time, 0.0)
+        started_at: float | None = _ignore_access_denied(proc.create_time, None)
         cmdline: tuple[str, ...] = ()
         cwd = None
         if _is_node(proc):

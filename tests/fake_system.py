@@ -1,6 +1,7 @@
 """An in-memory process table that stands in for Windows in service tests."""
 
 from pathlib import PureWindowsPath
+from types import EllipsisType
 
 from process_panel.system import ProcessInfo
 
@@ -22,7 +23,7 @@ class FakeSystem:
     # --- building the table -------------------------------------------------
 
     def add_project(self, folder: str) -> None:
-        self._projects.add(_key(folder))
+        self._projects.add(_folder_key(folder))
 
     def spawn(
         self,
@@ -33,12 +34,13 @@ class FakeSystem:
         cwd: str | None = None,
         ports: tuple[int, ...] = (),
         pid: int | None = None,
-        started_at: float | None = None,
+        started_at: float | None | EllipsisType = ...,
     ) -> int:
+        """Add a process. `started_at` defaults to a fresh, later time; None means unreadable."""
         if pid is None:
             pid = self._next_pid
             self._next_pid += 4
-        if started_at is None:
+        if started_at is ...:
             self._clock += 1
             started_at = self._clock
         self._procs[pid] = ProcessInfo(
@@ -67,8 +69,15 @@ class FakeSystem:
         """An npm process, as `npm.cmd` / `npm.ps1` start it: `node npm-cli.js <args>`."""
         return self.spawn("node.exe", parent=parent, cmdline=(node, npm_cli, *args), cwd=cwd, ports=ports)
 
-    def node(self, *args: str, parent: int, cwd: str | None = None, ports: tuple[int, ...] = ()) -> int:
-        return self.spawn("node.exe", parent=parent, cmdline=(NODE, *args), cwd=cwd, ports=ports)
+    def node(
+        self,
+        *args: str,
+        parent: int,
+        cwd: str | None = None,
+        ports: tuple[int, ...] = (),
+        started_at: float | None | EllipsisType = ...,
+    ) -> int:
+        return self.spawn("node.exe", parent=parent, cmdline=(NODE, *args), cwd=cwd, ports=ports, started_at=started_at)
 
     def exit(self, pid: int) -> None:
         """The process ends on its own."""
@@ -96,19 +105,14 @@ class FakeSystem:
         return result
 
     def is_project_folder(self, folder: str) -> bool:
-        return _key(folder) in self._projects
+        return _folder_key(folder) in self._projects
 
-    def kill_tree(self, root_pid: int) -> None:
+    def end_tree(self, root_pid: int) -> None:
         if root_pid not in self._procs:
             return
         tree = [root_pid]
         for pid in tree:
-            parent = self._procs[pid]
-            tree += [
-                p.pid
-                for p in self._procs.values()
-                if p.ppid == pid and p.started_at >= parent.started_at and p.pid not in tree
-            ]
+            tree += [p.pid for p in self._procs.values() if p.ppid == pid and p.pid not in tree]
         for pid in tree:
             if pid in self._slow_to_exit:
                 self._dying[pid] = self._slow_to_exit.pop(pid)
@@ -116,5 +120,5 @@ class FakeSystem:
                 del self._procs[pid]
 
 
-def _key(folder: str) -> str:
+def _folder_key(folder: str) -> str:
     return str(PureWindowsPath(folder)).lower()

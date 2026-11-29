@@ -67,7 +67,7 @@ def test_real_npm_run_dev_is_found_and_stopped(tmp_path: Path) -> None:
         tree = [root, *root.children(recursive=True)]
 
         assert run.script == "dev"
-        assert run.project_path is not None and os.path.samefile(run.project_path, tmp_path)
+        assert run.project is not None and os.path.samefile(run.project.path, tmp_path)
         assert port_answers(port)
 
         result = service.stop_by_port(port)
