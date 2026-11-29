@@ -184,7 +184,7 @@ def test_stop_leaves_alone_an_orphan_older_than_its_reused_parent_pid(system: Fa
 
     result = make_service(system).stop_by_pid(4242)
 
-    assert result.outcome is StopOutcome.PORTS_FREE
+    assert result.outcome is StopOutcome.STOPPED
     assert system.is_alive(postgres)
 
 
@@ -201,12 +201,12 @@ def nested_dev_run(system: FakeSystem) -> tuple[int, int, list[int]]:
     return term, npm, [npm, concurrently, web, vite, api, server]
 
 
-def test_stop_by_port_ends_the_whole_run_tree_and_reports_ports_free(system: FakeSystem) -> None:
+def test_stop_by_port_ends_the_whole_run_tree_and_frees_its_ports(system: FakeSystem) -> None:
     term, npm, tree = nested_dev_run(system)
 
     result = make_service(system).stop_by_port(3000)
 
-    assert result.outcome is StopOutcome.PORTS_FREE
+    assert result.outcome is StopOutcome.STOPPED
     assert result.run is not None and result.run.root_pid == npm
     assert result.run.ports == (3000, 5173)
     assert not any(system.is_alive(pid) for pid in tree)
@@ -244,7 +244,7 @@ def test_stop_waits_for_ports_that_take_a_moment_to_free(system: FakeSystem) -> 
 
     result = service.stop_by_port(3000)
 
-    assert result.outcome is StopOutcome.PORTS_FREE
+    assert result.outcome is StopOutcome.STOPPED
 
 
 def test_stop_by_root_pid_ends_a_run_without_ports(system: FakeSystem) -> None:
@@ -255,7 +255,7 @@ def test_stop_by_root_pid_ends_a_run_without_ports(system: FakeSystem) -> None:
 
     result = make_service(system).stop_by_pid(npm)
 
-    assert result.outcome is StopOutcome.PORTS_FREE
+    assert result.outcome is StopOutcome.STOPPED
     assert result.run is not None and result.run.script == "watch"
     assert not system.is_alive(npm) and not system.is_alive(tsc)
     assert system.is_alive(term)
@@ -387,7 +387,7 @@ def test_stop_of_an_inaccessible_run_ends_its_tree_with_administrator_rights(sys
 
     result = make_service(system).stop_by_port(5173)
 
-    assert result.outcome is StopOutcome.PORTS_FREE
+    assert result.outcome is StopOutcome.STOPPED
     assert result.run is not None and result.run.root_pid == vite
     assert not any(system.is_alive(pid) for pid in tree)
     assert system.is_alive(term)
@@ -423,7 +423,7 @@ def test_admin_npm_script_with_a_readable_command_line_is_a_run_without_project(
     result = service.stop_by_port(5173)
 
     assert (run.root_pid, run.project, run.script, run.ports) == (npm, None, "dev", (5173,))
-    assert result.outcome is StopOutcome.PORTS_FREE
+    assert result.outcome is StopOutcome.STOPPED
     assert not system.is_alive(npm) and not system.is_alive(vite)
     assert system.elevation_prompts == 1
 
@@ -437,5 +437,5 @@ def test_inaccessible_node_with_a_readable_non_npm_command_line_is_not_a_run(sys
 def test_stop_of_an_ordinary_run_asks_for_no_administrator_rights(system: FakeSystem) -> None:
     nested_dev_run(system)
 
-    assert make_service(system).stop_by_port(5173).outcome is StopOutcome.PORTS_FREE
+    assert make_service(system).stop_by_port(5173).outcome is StopOutcome.STOPPED
     assert system.elevation_prompts == 0

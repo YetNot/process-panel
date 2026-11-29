@@ -72,7 +72,7 @@ def test_real_npm_run_dev_is_found_and_stopped(tmp_path: Path) -> None:
 
         result = service.stop_by_port(port)
 
-        assert result.outcome is StopOutcome.PORTS_FREE
+        assert result.outcome is StopOutcome.STOPPED
         assert not port_answers(port)
         assert [p for p in tree if p.is_running()] == []
     finally:

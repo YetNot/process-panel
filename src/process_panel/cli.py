@@ -73,13 +73,13 @@ def show_runs(service: PanelService) -> int:
 
 def report_stop(result: StopResult, no_run_message: str) -> int:
     match result.outcome, result.run:
-        case StopOutcome.PORTS_FREE, Run() as run:
+        case StopOutcome.STOPPED, Run() as run:
             freed = f" Порты свободны: {_format_ports(run.ports)}." if run.ports else ""
             print(f"Запуск остановлен: {_describe(run)}.{freed}")
             return EXIT_OK
         case StopOutcome.PORTS_BUSY, Run() as run:
             print(
-                f"Запуск {_describe(run)} остановлен, но порты всё ещё заняты: {_format_ports(result.busy_ports)}.",
+                f"Запуск {_describe(run)} не остановлен: порты всё ещё заняты: {_format_ports(result.busy_ports)}.",
                 file=sys.stderr,
             )
             return EXIT_FAILED

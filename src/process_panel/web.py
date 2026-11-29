@@ -49,7 +49,7 @@ class StopRequest(BaseModel):
 
 
 class StopView(BaseModel):
-    outcome: Literal["ports_free", "ports_busy", "still_running", "no_run", "elevation_refused"]
+    outcome: Literal["stopped", "ports_busy", "still_running", "no_run", "elevation_refused"]
     message: str
     busy_ports: list[int]
 
@@ -141,10 +141,10 @@ def _run_view(listed: RunWithStatus, now: float) -> RunView:
 
 def _stop_view(result: StopResult, no_run_message: str) -> StopView:
     match result.outcome:
-        case StopOutcome.PORTS_FREE:
+        case StopOutcome.STOPPED:
             ports = result.run.ports if result.run else ()
             freed = f" Порты свободны: {_join(ports)}." if ports else ""
-            return StopView(outcome="ports_free", message=f"Запуск остановлен.{freed}", busy_ports=[])
+            return StopView(outcome="stopped", message=f"Запуск остановлен.{freed}", busy_ports=[])
         case StopOutcome.PORTS_BUSY:
             message = f"Остановка не удалась: порты всё ещё заняты: {_join(result.busy_ports)}."
             return StopView(outcome="ports_busy", message=message, busy_ports=list(result.busy_ports))

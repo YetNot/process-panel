@@ -174,7 +174,7 @@ async function stop(run) {
     });
     if (!response.ok) throw new Error(String(response.status));
     const result = await response.json();
-    message = { text: result.message, ok: result.outcome === "ports_free", label: labelOf(run) };
+    message = { text: result.message, ok: result.outcome === "stopped", label: labelOf(run) };
   } catch {
     message = { text: "Не удалось связаться с панелью: остановка не выполнена или её результат неизвестен.",
                 ok: false, label: labelOf(run) };

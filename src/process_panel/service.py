@@ -11,9 +11,10 @@ from process_panel.system import System
 
 
 class StopOutcome(Enum):
-    PORTS_FREE = auto()
+    STOPPED = auto()
     """The Run's processes are gone and its Run ports are free."""
     PORTS_BUSY = auto()
+    """Ports of the Run are still held after the wait; its processes may still live."""
     STILL_RUNNING = auto()
     """The Run ports are free, but processes of the Run did not end."""
     NO_RUN = auto()
@@ -75,7 +76,7 @@ class PanelService:
         return self._remember(self._stop(lambda run: run.root_pid == root_pid))
 
     def _remember(self, result: StopResult) -> StopResult:
-        if result.outcome is StopOutcome.PORTS_FREE and result.run is not None:
+        if result.outcome is StopOutcome.STOPPED and result.run is not None:
             with self._stopped_lock:
                 self._stopped[_identity(result.run)] = result.run
         return result
@@ -105,7 +106,7 @@ class PanelService:
             return StopResult(StopOutcome.PORTS_BUSY, run, busy)
         if alive:
             return StopResult(StopOutcome.STILL_RUNNING, run)
-        return StopResult(StopOutcome.PORTS_FREE, run)
+        return StopResult(StopOutcome.STOPPED, run)
 
 
 def _identity(run: Run) -> tuple[int, float | None]:
