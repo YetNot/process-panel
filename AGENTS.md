@@ -27,3 +27,20 @@ Web page:
 ## Checks
 
 From `cases/process-panel/`, run `uv run mypy` and `uv run pytest`. The one integration test starts a real `npm run dev`, so it needs Node and npm; without them it is skipped.
+
+## Verifying by hand
+
+The spec's acceptance scenario, run by an agent. Leave the author's own projects untouched, and run `panel web` never: it opens the author's browser. The author checks the browser opening and the page's look; list those in your report.
+
+1. **Project.** Create a throwaway npm project in your scratchpad, e.g. `npx create-expo-app@latest expo-demo --template blank --yes`, or a `package.json` whose `dev` script starts a Node HTTP server on a port.
+2. **Run.** Start its script from a subfolder of the project, in a hidden window: `Start-Process npm.cmd -ArgumentList "start" -WorkingDirectory <project>\<subfolder> -WindowStyle Hidden`. For Expo, set `$env:CI = "1"` first so it asks nothing.
+3. **Terminal.** From the repo root, `uv run --directory cases/process-panel panel` lists the **Run** with the **Project** folder name, script and port. `uv run --directory cases/process-panel panel stop <port>` prints «Запуск остановлен…» and exits 0. The port is then free and no `node.exe` of the project is left.
+4. **Page.** If port 4747 is already taken, the author is probably running `panel web`: ask before going on. Start the script again, then the page without a browser: `uv run --directory cases/process-panel python scripts/serve_without_browser.py` in a hidden window (`--directory` makes the case folder the working folder). `Start-Process -ArgumentList` with an array joins arguments without quotes, so pass one string with explicit quotes around paths with spaces (`Agent Kit`). Then drive the API as the page does:
+   - `GET http://127.0.0.1:4747/api/runs`: the **Run** with `status_text` «Работает».
+   - `POST /api/stop` with `{"pid": <root_pid>, "started_at": <started_at>}`: `outcome` is `stopped`.
+   - `GET /api/runs` again, as a page refresh does: the same **Run** «Остановлен»; `http://localhost:<port>` no longer answers.
+   - A second `serve_without_browser.py` prints «Порт 4747 занят…» and exits 1.
+5. **Clean up.** End the page server and everything the project started; ports 4747 and the project's port are free.
+
+**Runs** started as administrator cannot be produced on the author's machine: UAC is off there (`EnableLUA = 0`). The service tests on the fake adapter cover them; a UAC prompt is the author's to answer, so trigger none.
+
