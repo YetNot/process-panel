@@ -52,7 +52,7 @@ def show_runs(service: PanelService) -> int:
     rows = [
         (
             run.project.name if run.project else "—",
-            run.script,
+            run.script or "—",
             _format_ports(run.ports),
             _format_uptime(now - run.started_at) if run.started_at is not None else "—",
             str(run.root_pid),
@@ -81,6 +81,13 @@ def report_stop(result: StopResult, no_run_message: str) -> int:
         case StopOutcome.STILL_RUNNING, Run() as run:
             print(f"Запуск {_describe(run)} не остановлен: его процессы не завершились.", file=sys.stderr)
             return EXIT_FAILED
+        case StopOutcome.ELEVATION_REFUSED, Run() as run:
+            print(
+                f"Запуск {_describe(run)} не остановлен: он запущен от администратора, "
+                "а права администратора не выданы (запрос Windows отклонён).",
+                file=sys.stderr,
+            )
+            return EXIT_FAILED
         case _:
             print(no_run_message, file=sys.stderr)
             return EXIT_FAILED
@@ -95,7 +102,7 @@ def _parse_number(text: str, what: str, upper: int | None = None) -> int | None:
 
 
 def _describe(run: Run) -> str:
-    details = f"{run.script}, PID {run.root_pid}"
+    details = f"{run.script}, PID {run.root_pid}" if run.script else f"PID {run.root_pid}"
     return f"{run.project.name} ({details})" if run.project else details
 
 
