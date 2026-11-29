@@ -126,6 +126,8 @@ def test_npm_started_through_a_node_manager_shim_is_found(system: FakeSystem, no
         (("run", "--workspace=packages/web", "--if-present", "dev"), "dev"),
         (("t",), "test"),
         (("tst",), "test"),
+        (("--registry", "http://registry.local", "start"), "start"),
+        (("--registry", "http://registry.local", "run", "dev"), "dev"),
     ],
 )
 def test_script_is_read_from_run_run_script_and_shorthands(
@@ -317,8 +319,26 @@ def test_run_whose_root_start_time_is_unreadable_has_no_start_time(system: FakeS
 
 @pytest.mark.parametrize(
     "args",
-    [("install",), ("install", "test"), ("ci",), ("exec", "vite"), ("run",), ()],
-    ids=["install", "install-a-package-named-test", "ci", "exec", "run-without-script", "bare-npm"],
+    [
+        ("install",),
+        ("install", "test"),
+        ("install", "run", "dev"),
+        ("ci",),
+        ("exec", "vite"),
+        ("exec", "vitest", "run", "src"),
+        ("run",),
+        (),
+    ],
+    ids=[
+        "install",
+        "install-a-package-named-test",
+        "install-packages-named-run-and-dev",
+        "ci",
+        "exec",
+        "exec-with-a-run-argument",
+        "run-without-script",
+        "bare-npm",
+    ],
 )
 def test_npm_commands_that_run_no_script_are_not_runs(system: FakeSystem, args: tuple[str, ...]) -> None:
     system.add_project(r"C:\dev\app")

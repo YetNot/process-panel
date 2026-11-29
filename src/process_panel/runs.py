@@ -4,13 +4,8 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 
+from process_panel.npm_cli import script_of
 from process_panel.system import ProcessInfo
-
-SHORTHAND_SCRIPTS = {"start": "start", "stop": "stop", "restart": "restart", "test": "test", "t": "test", "tst": "test"}
-"""npm commands that run a script directly, and the script each runs: `npm t` runs `test`."""
-
-FLAGS_WITH_VALUE = frozenset({"--prefix", "-C", "--workspace", "-w", "--userconfig", "--cache", "--loglevel", "--script-shell"})
-"""npm flags whose value comes as the next argument (`--prefix web`), so it is not a command or script."""
 
 
 @dataclass(frozen=True)
@@ -39,22 +34,13 @@ def find_runs(snapshot: Iterable[ProcessInfo], is_project_folder: Callable[[str]
     but a script it starts can be.
     """
     procs = {p.pid: p for p in snapshot}
-    scripts = {pid: script for pid, p in procs.items() if _is_npm(p) and (script := _script(p.cmdline)) is not None}
+    scripts = {pid: script for pid, p in procs.items() if (script := script_of(p.cmdline)) is not None}
     children = _children(procs)
     return [
         _build_run(procs[pid], script, children, is_project_folder)
         for pid, script in scripts.items()
         if not _has_ancestor_in(procs[pid], scripts.keys(), procs)
     ]
-
-
-def _is_npm(proc: ProcessInfo) -> bool:
-    """Recognised by `npm-cli.js`, not by the node path, so volta and fnm shims work too."""
-    return any(_is_npm_cli(arg) for arg in proc.cmdline)
-
-
-def _is_npm_cli(arg: str) -> bool:
-    return PureWindowsPath(arg).name.lower() == "npm-cli.js"
 
 
 def _parent(proc: ProcessInfo, procs: dict[int, ProcessInfo]) -> ProcessInfo | None:
@@ -130,37 +116,3 @@ def _find_project(cwd: str | None, is_project_folder: Callable[[str], bool]) -> 
         if is_project_folder(str(candidate)):
             return Project(name=candidate.name, path=str(candidate))
     return None
-
-
-def _script(cmdline: tuple[str, ...]) -> str | None:
-    """The script an npm process runs, or None when its command runs no script (`npm install`).
-
-    The script is the argument after `run` / `run-script`; for a shorthand such
-    as `npm start`, the script that shorthand runs.
-    """
-    npm_args = cmdline[[_is_npm_cli(arg) for arg in cmdline].index(True) + 1 :]
-    if "--" in npm_args:
-        npm_args = npm_args[: npm_args.index("--")]
-    words = _words(npm_args)
-    if words and words[0] in SHORTHAND_SCRIPTS:
-        return SHORTHAND_SCRIPTS[words[0]]
-    # A flag with a value this module does not know leaves the value among the words
-    # before `run`, so look for `run` instead of taking the first word.
-    for i, word in enumerate(words):
-        if word in ("run", "run-script"):
-            return words[i + 1] if i + 1 < len(words) else None
-    return None
-
-
-def _words(npm_args: tuple[str, ...]) -> list[str]:
-    """npm arguments without flags and without the values of `FLAGS_WITH_VALUE`."""
-    words = []
-    skip_value = False
-    for arg in npm_args:
-        if skip_value:
-            skip_value = False
-        elif arg in FLAGS_WITH_VALUE:
-            skip_value = True
-        elif not arg.startswith("-"):
-            words.append(arg)
-    return words
