@@ -18,8 +18,8 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from process_panel.cli import format_uptime
-from process_panel.service import PanelService, RunStatus, RunWithStatus, StopOutcome, StopResult
+from process_panel.service import PanelService, RunStatus, RunWithStatus, StopResult
+from process_panel.texts import RUN_STATUS_TEXT, describe, format_uptime, stop_message
 
 HOST = "127.0.0.1"
 PORT = 4747
@@ -39,6 +39,9 @@ class RunView(BaseModel):
     uptime: str | None
     """Formatted uptime of a running Run; None for a stopped one or an unreadable start time."""
     status: Literal["running", "stopped"]
+    status_text: str
+    label: str
+    """The Run in one line, to name it in a Stop's result."""
 
 
 class StopRequest(BaseModel):
@@ -49,7 +52,8 @@ class StopRequest(BaseModel):
 
 
 class StopView(BaseModel):
-    outcome: Literal["stopped", "ports_busy", "still_running", "no_run", "elevation_refused"]
+    outcome: str
+    """The `StopOutcome`'s name in lower case, e.g. `stopped`."""
     message: str
     busy_ports: list[int]
 
@@ -136,30 +140,14 @@ def _run_view(listed: RunWithStatus, now: float) -> RunView:
         ports=list(run.ports),
         uptime=format_uptime(now - run.started_at) if running and run.started_at is not None else None,
         status="running" if running else "stopped",
+        status_text=RUN_STATUS_TEXT[listed.status],
+        label=describe(run),
     )
 
 
 def _stop_view(result: StopResult, no_run_message: str) -> StopView:
-    match result.outcome:
-        case StopOutcome.STOPPED:
-            ports = result.run.ports if result.run else ()
-            freed = f" Порты свободны: {_join(ports)}." if ports else ""
-            return StopView(outcome="stopped", message=f"Запуск остановлен.{freed}", busy_ports=[])
-        case StopOutcome.PORTS_BUSY:
-            message = f"Остановка не удалась: порты всё ещё заняты: {_join(result.busy_ports)}."
-            return StopView(outcome="ports_busy", message=message, busy_ports=list(result.busy_ports))
-        case StopOutcome.STILL_RUNNING:
-            message = "Остановка не удалась: порты свободны, но процессы запуска не завершились."
-            return StopView(outcome="still_running", message=message, busy_ports=[])
-        case StopOutcome.NO_RUN:
-            return StopView(outcome="no_run", message=no_run_message, busy_ports=[])
-        case StopOutcome.ELEVATION_REFUSED:
-            message = (
-                "Остановка не выполнена: запуск работает от администратора, "
-                "а права администратора не выданы (запрос Windows отклонён)."
-            )
-            return StopView(outcome="elevation_refused", message=message, busy_ports=[])
-
-
-def _join(ports: tuple[int, ...]) -> str:
-    return ", ".join(map(str, ports))
+    return StopView(
+        outcome=result.outcome.name.lower(),
+        message=stop_message(result, no_run_message),
+        busy_ports=list(result.busy_ports),
+    )

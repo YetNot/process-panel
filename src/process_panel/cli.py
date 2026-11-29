@@ -4,8 +4,8 @@ import sys
 import time
 
 from process_panel.psutil_system import PsutilSystem
-from process_panel.runs import Run
 from process_panel.service import PanelService, StopOutcome, StopResult
+from process_panel.texts import DASH, describe, format_ports, format_uptime, project_label, stop_message
 
 USAGE = """\
 Использование:
@@ -56,12 +56,12 @@ def show_runs(service: PanelService) -> int:
     header = ("Проект", "Скрипт", "Порты", "Время жизни", "PID", "Путь")
     rows = [
         (
-            run.project.name if run.project else "—",
-            run.script or "—",
-            _format_ports(run.ports),
-            format_uptime(now - run.started_at) if run.started_at is not None else "—",
+            project_label(run),
+            run.script or DASH,
+            format_ports(run.ports),
+            format_uptime(now - run.started_at) if run.started_at is not None else DASH,
             str(run.root_pid),
-            run.project.path if run.project else "—",
+            run.project.path if run.project else DASH,
         )
         for run in runs
     ]
@@ -72,30 +72,14 @@ def show_runs(service: PanelService) -> int:
 
 
 def report_stop(result: StopResult, no_run_message: str) -> int:
-    match result.outcome, result.run:
-        case StopOutcome.STOPPED, Run() as run:
-            freed = f" Порты свободны: {_format_ports(run.ports)}." if run.ports else ""
-            print(f"Запуск остановлен: {_describe(run)}.{freed}")
-            return EXIT_OK
-        case StopOutcome.PORTS_BUSY, Run() as run:
-            print(
-                f"Запуск {_describe(run)} не остановлен: порты всё ещё заняты: {_format_ports(result.busy_ports)}.",
-                file=sys.stderr,
-            )
-            return EXIT_FAILED
-        case StopOutcome.STILL_RUNNING, Run() as run:
-            print(f"Запуск {_describe(run)} не остановлен: его процессы не завершились.", file=sys.stderr)
-            return EXIT_FAILED
-        case StopOutcome.ELEVATION_REFUSED, Run() as run:
-            print(
-                f"Запуск {_describe(run)} не остановлен: он запущен от администратора, "
-                "а права администратора не выданы (запрос Windows отклонён).",
-                file=sys.stderr,
-            )
-            return EXIT_FAILED
-        case _:
-            print(no_run_message, file=sys.stderr)
-            return EXIT_FAILED
+    message = stop_message(result, no_run_message)
+    if result.run is not None:
+        message = f"{describe(result.run)}: {message}"
+    if result.outcome is StopOutcome.STOPPED:
+        print(message)
+        return EXIT_OK
+    print(message, file=sys.stderr)
+    return EXIT_FAILED
 
 
 def _parse_number(text: str, what: str, upper: int | None = None) -> int | None:
@@ -104,25 +88,3 @@ def _parse_number(text: str, what: str, upper: int | None = None) -> int | None:
     limit = f" от 1 до {upper}" if upper else ""
     print(f"{what} должен быть целым числом{limit}, а не «{text}».\n\n{USAGE}", file=sys.stderr)
     return None
-
-
-def _describe(run: Run) -> str:
-    details = f"{run.script}, PID {run.root_pid}" if run.script else f"PID {run.root_pid}"
-    return f"{run.project.name} ({details})" if run.project else details
-
-
-def _format_ports(ports: tuple[int, ...]) -> str:
-    return ", ".join(map(str, ports)) if ports else "без порта"
-
-
-def format_uptime(seconds: float) -> str:
-    minutes, secs = divmod(max(int(seconds), 0), 60)
-    hours, minutes = divmod(minutes, 60)
-    days, hours = divmod(hours, 24)
-    if days:
-        return f"{days} д {hours} ч"
-    if hours:
-        return f"{hours} ч {minutes} мин"
-    if minutes:
-        return f"{minutes} мин"
-    return f"{secs} с"

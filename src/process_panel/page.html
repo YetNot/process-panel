@@ -64,7 +64,6 @@ const messages = new Map();      // key -> {text, ok, label}: the result of the 
 let loading = false;
 
 const keyOf = (run) => `${run.root_pid}:${run.started_at}`;
-const labelOf = (run) => `${run.project_name ?? DASH} (${run.script || DASH}, PID ${run.root_pid})`;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -94,7 +93,7 @@ function portsCell(run) {
 function statusCell(run) {
   const td = el("td");
   const running = run.status === "running";
-  td.append(el("span", running ? "Работает" : "Остановлен", running ? "" : "ok"));
+  td.append(el("span", run.status_text, running ? "" : "ok"));
   const message = messages.get(keyOf(run));
   if (message) td.append(el("span", message.text, `msg ${message.ok ? "ok" : "err"}`));
   return td;
@@ -174,10 +173,10 @@ async function stop(run) {
     });
     if (!response.ok) throw new Error(String(response.status));
     const result = await response.json();
-    message = { text: result.message, ok: result.outcome === "stopped", label: labelOf(run) };
+    message = { text: result.message, ok: result.outcome === "stopped", label: run.label };
   } catch {
     message = { text: "Не удалось связаться с панелью: остановка не выполнена или её результат неизвестен.",
-                ok: false, label: labelOf(run) };
+                ok: false, label: run.label };
   }
   stopping.delete(key);
   messages.set(key, message);
