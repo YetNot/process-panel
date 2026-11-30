@@ -6,11 +6,13 @@ Case terms come from `GLOSSARY.md`; decisions that are costly to revisit live in
 
 Keep this interface exactly. All text the user sees (CLI output, page labels, errors) is in Russian.
 
-Install once, from the repo root:
+Install from the repo root:
 
 ```
 uv tool install ./cases/process-panel
 ```
+
+The install copies the code once: after the code changes, install again with `--reinstall`. To run the current checkout without installing, prefix any command below with `uv run --directory cases/process-panel`, e.g. `uv run --directory cases/process-panel panel web`.
 
 Terminal:
 
@@ -30,7 +32,7 @@ From `cases/process-panel/`, run `uv run mypy` and `uv run pytest`. The one inte
 
 ## Verifying by hand
 
-The spec's acceptance scenario, run by an agent. Leave the author's own projects untouched, and run `panel web` never: it opens the author's browser. The author checks the browser opening and the page's look; list those in your report.
+The spec's acceptance scenario, run by an agent. Leave the author's own projects untouched, and run `panel web` never: it opens the author's browser. The author checks the browser opening and the page's look; list those in your report. When a ticket's check says to run `panel web`, verify by this section instead. For a change to the page's look alone (styles, labels), run step 4 up to the server start, check that `GET http://127.0.0.1:4747/` serves the change, then do step 5.
 
 1. **Project.** Create a throwaway npm project in your scratchpad, e.g. `npx create-expo-app@latest expo-demo --template blank --yes`, or a `package.json` whose `dev` script starts a Node HTTP server on a port.
 2. **Run.** Start its script from a subfolder of the project, in a hidden window: `Start-Process npm.cmd -ArgumentList "start" -WorkingDirectory <project>\<subfolder> -WindowStyle Hidden`. For Expo, set `$env:CI = "1"` first so it asks nothing.
