@@ -1,6 +1,6 @@
 # Panel design interview, 2026-11-28
 
-Outcome of the `/grill-with-docs` and `/prototype` session that designed the **Panel**. It records the decisions not held elsewhere in the case and what is left to do. Terms are in `../GLOSSARY.md`, costly-to-revisit decisions in `adr/`, commands and address in `../AGENTS.md`. The original session can be resumed with `claude --resume process-panel` from the repo root.
+Outcome of the `/grill-with-docs` and `/prototype` session that designed the **Panel**. It records the decisions not held elsewhere in the case and what is left to do. Terms are in `../GLOSSARY.md`, costly-to-revisit decisions in `adr/`, commands and address in `../AGENTS.md`. The original session can be resumed with `claude --resume process-panel` from the Agent Kit folder, where it ran.
 
 ## Why
 
@@ -21,7 +21,7 @@ The author wants one place to see which local projects are running and to stop *
 - For a running **Run**, each **Run port** is shown as a link `http://localhost:<port>`. A stopped **Run** keeps its port without the link.
 - **Runs** the **Panel** has no access to (started as administrator) are shown like any other, with no special mark; fields it cannot read stay empty. Stopping one makes Windows ask for administrator rights for that **Run** only. The **Panel** itself runs without administrator rights.
 - The **Panel** works in the terminal and on a web page; the page runs on demand (`panel web`), not in the background.
-- The **Panel** code lives in `cases/process-panel/`.
+- The **Panel** code lives in its own repo, `YetNot/process-panel`, cloned into the Agent Kit as the case `cases/process-panel/`.
 - Stack: Python 3.13 + `psutil` + FastAPI, a plain-JS page, installed with `uv tool install`, tested with `pytest` ([ADR-0003](adr/0003-python-psutil-for-process-panel.md)). C#/.NET was chosen first ([ADR-0002](adr/0002-dotnet-for-process-panel.md), superseded).
 
 ## How we verify
