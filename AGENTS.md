@@ -1,30 +1,14 @@
-# AGENTS.md
+# AGENTS.md: Process Panel
+
+The rules shared by all my projects live in my Agent Kit, the folder this repo is cloned into (`cases/process-panel/`); a session here loads both files. This file holds only what is specific to the Panel.
 
 The Process Panel shows the npm projects running on my Windows machine (**Runs**, their ports, uptime) and stops them, in the terminal (`panel`) and on a local web page (`panel web`). Python with psutil, run through `uv`.
 
 Terms come from `GLOSSARY.md`; decisions that are costly to revisit live in `docs/adr/`. Before writing a spec, an issue or code, read `docs/design-interview-2026-11-28.md`: it holds the remaining interview decisions, the test plan and what is left to do.
 
-The panel started inside my Agent Kit as `cases/process-panel/`. Its issues #1–#7 and pull requests #5–#9 stay in `YetNot/my-agent-kit`, so `(#7)` in an old commit subject points there; new issues go to this repo.
+The Panel's issues #1–#7 and pull requests #5–#9 stay in `YetNot/my-agent-kit`, from before it had its own repo, so `(#7)` in an old commit subject points there; new issues go to this repo.
 
-## Language
-
-Write everything agents read in English: `AGENTS.md`, skills, glossaries, ADRs, handoff notes, code and comments. Write what the author reads in Russian: reports, pull requests, issue descriptions, specs, and the UI text of what we build.
-
-## Merging pull requests
-
-Merge a pull request only after I approve it in a comment on that same pull request. Approval anywhere else (chat, another pull request, an issue) does not count.
-
-Approval comments are mine alone. Agents comment through `gh` as my account, so the author login cannot tell my comment from yours: keep your own comments free of anything that reads as approval.
-
-## Handing off to a new session
-
-A new session starts with this file and nothing from our conversation. When I or you hand it a task (a handoff prompt or note), name only what it cannot find by looking:
-
-- the command and the issue number, e.g. `/implement 12`;
-- decisions made in conversation that no issue, ADR or glossary holds yet;
-- the state of the moment: a branch already started, a pull request awaiting approval, what runs on the machine (port 4747 held by my `panel web`).
-
-The session finds the rest itself: the branch, review and pull request flow (`docs/agents/implementation.md`), the commands and checks (**Running the Panel**, **Checks** and **Verifying by hand** below), the issue text (the tracker), terms and decisions (`GLOSSARY.md`, `docs/adr/`). A decision that outlives the handoff goes into its issue or an ADR first, so the note only points at it.
+While I run `panel web`, it holds port 4747: say so in a handoff note.
 
 ## Running the Panel
 
@@ -72,25 +56,6 @@ The spec's acceptance scenario, run by an agent. Leave the author's own projects
 
 ## Where things live
 
-- `.agents/skills/`: skills copied from my Agent Kit; `.claude/skills` is a symlink to this folder. Do not edit them here: change them in the Agent Kit and update with `powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Projects_HW\Agent Kit\scripts\agent-kit.ps1" install -Mode project -Update`.
-- `docs/agents/`: skill configuration, summarised in **Agent skills** below.
-- `GLOSSARY.md` and `docs/adr/`: terms and decisions.
-- `src/process_panel/`: the code; `tests/`: the service tests on a fake system adapter and the one real `npm run dev` test; `scripts/serve_without_browser.py`: the page server for **Verifying by hand**.
-
-## Agent skills
-
-### Implementation
-
-Before implementing an issue (`/implement`, `/implement-spec`, or a bare issue number from me), read `docs/agents/implementation.md`: branch, review loop, pull request and cleanup.
-
-### Issue tracker
-
-Issues live in GitHub Issues of `YetNot/process-panel`. Before any `gh` command on an issue or pull request (read, comment, close), read `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Default five-role vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/domain.md`.
+- `src/process_panel/`: the code.
+- `tests/`: the service tests on a fake system adapter and the one real `npm run dev` test.
+- `scripts/serve_without_browser.py`: the page server for **Verifying by hand**.
